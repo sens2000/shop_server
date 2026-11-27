@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0F766E">
+<meta name="mobile-web-app-capable" content="yes">
+<title>휴대폰 재고조사</title>
+<style>
+  :root { --main:#0F766E; --dark:#115E59; --ink:#1B2230; --mut:#5A6474; --line:#DDE7E5; --bg:#F3F8F7; --red:#B91C1C; --ok:#15803D; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--ink);
+    font-family:-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-size:15px; }
+  button { font:inherit; border:0; border-radius:10px; cursor:pointer; }
+  input, select { font:inherit; }
+  header { position:sticky; top:0; z-index:5; background:var(--main); color:#fff; padding:10px 12px; }
+  .hrow { display:flex; align-items:center; gap:8px; }
+  .brand { font-weight:800; font-size:17px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hbtn { background:rgba(255,255,255,.2); color:#fff; padding:6px 10px; font-size:13px; text-decoration:none; border-radius:10px; }
+  .chk { margin-top:8px; width:100%; border:0; border-radius:8px; padding:9px 10px; font-size:15px; font-weight:700; color:var(--ink); background:#fff; }
+  .meta { display:flex; gap:6px; margin-top:6px; }
+  .meta input { flex:1; min-width:0; border:0; border-radius:8px; padding:8px 10px; font-size:14px; }
+  .box { padding:12px; }
+  .scan { display:flex; gap:6px; }
+  .scan input { flex:1; min-width:0; border:2px solid var(--main); border-radius:10px; padding:12px; font-size:18px; background:#fff; }
+  .scan button { background:var(--ink); color:#fff; padding:0 14px; font-size:15px; }
+  .qrow { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .qrow .lbl { color:var(--mut); font-size:13px; }
+  .step { display:flex; align-items:center; gap:4px; }
+  .step button { width:40px; height:40px; background:#E2ECEA; font-size:22px; }
+  .step input { width:64px; text-align:center; font-size:18px; font-weight:800; border:1px solid var(--line); border-radius:8px; padding:7px 4px; }
+  .minus { margin-left:auto; padding:10px 14px; background:#fff; border:1px solid var(--line); color:var(--mut); }
+  .minus.on { background:var(--red); color:#fff; border-color:var(--red); }
+  .last { margin-top:12px; background:#fff; border-radius:14px; border:1px solid var(--line); padding:14px; text-align:center; min-height:110px; }
+  .last .nm { font-size:16px; font-weight:700; }
+  .last .cd { color:var(--mut); font-size:12px; margin-top:2px; }
+  .last .big { font-size:42px; font-weight:900; color:var(--main); line-height:1.15; margin-top:6px; }
+  .last .big.neg { color:var(--red); }
+  .last .tot { color:var(--mut); font-size:14px; }
+  .last.err { border-color:var(--red); }
+  .last.err .nm { color:var(--red); }
+  .sec { font-size:12px; color:var(--mut); margin:14px 2px 6px; display:flex; justify-content:space-between; align-items:center; }
+  .row { display:flex; align-items:center; gap:10px; background:#fff; border-radius:12px; padding:9px 12px; margin-bottom:6px; border:1px solid var(--line); }
+  .row .nm { flex:1; min-width:0; }
+  .row .nm b { display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .nm small { color:var(--mut); font-size:12px; }
+  .row .q { font-weight:800; font-size:17px; min-width:48px; text-align:right; }
+  .row .q.neg { color:var(--red); }
+  .row.off { opacity:.45; }
+  .row.off .q { text-decoration:line-through; }
+  .undo { background:#F1F5F4; color:var(--mut); padding:7px 10px; font-size:13px; }
+  .pick { background:var(--main); color:#fff; padding:9px 12px; font-size:14px; }
+  .empty { text-align:center; color:var(--mut); padding:22px 0; font-size:14px; line-height:1.6; }
+  .toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:999px; z-index:30; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:92%; }
+  .toast.show { opacity:1; }
+  video { width:100%; border-radius:12px; background:#000; margin-top:8px; max-height:38vh; object-fit:cover; }
+  .mask { position:fixed; inset:0; background:rgba(20,24,33,.55); z-index:20; display:none; align-items:center; justify-content:center; padding:20px; }
+  .mask.show { display:flex; }
+  .dlg { background:#fff; border-radius:16px; padding:20px 18px 16px; width:100%; max-width:360px; text-align:center; }
+  .dlg b { font-size:16px; }
+  .dlg .cd { color:var(--mut); font-size:12px; margin:2px 0 12px; }
+  .dlg input { width:120px; text-align:center; font-size:30px; font-weight:900; border:2px solid var(--main); border-radius:10px; padding:6px; }
+  .dlg .btns { display:flex; gap:8px; margin-top:14px; }
+  .dlg .btns button { flex:1; padding:12px; background:#E2ECEA; }
+  .dlg .btns button.pri { background:var(--main); color:#fff; font-weight:700; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <div class="brand" id="brand">휴대폰 재고조사</div>
+    <a class="hbtn" id="goCart" href="./">장바구니</a>
+    <button class="hbtn" id="btnRe">새로</button>
+  </div>
+  <select class="chk" id="chk"><option value="">진행중인 재고조사 불러오는 중…</option></select>
+  <div class="meta">
+    <input id="staff" placeholder="찍는 사람" maxlength="20">
+    <input id="loc" placeholder="위치 (예: 2번 진열대 · 창고)" maxlength="20">
+  </div>
+</header>
+
+<div class="box">
+  <div class="scan">
+    <input id="q" type="search" inputmode="search" placeholder="바코드 · 제품명" autocomplete="off" enterkeyhint="go">
+    <button id="btnCam" style="display:none">📷</button>
+    <button id="btnGo">찍기</button>
+  </div>
+  <video id="cam" playsinline muted style="display:none"></video>
+  <div class="qrow">
+    <span class="lbl">수량</span>
+    <div class="step"><button id="qm">−</button><input id="qty" type="number" inputmode="numeric" value="1" min="1" max="9999"><button id="qp">+</button></div>
+    <button class="minus" id="minus">빼기</button>
+  </div>
+
+  <div class="last" id="last"><div class="empty">바코드를 찍으면 수량이 더해집니다.<br>블루투스 스캐너도 위 칸에 바로 찍힙니다.</div></div>
+
+  <div id="found"></div>
+
+  <div class="sec"><span>내가 찍은 것 <b id="mineTot"></b></span><button class="undo" id="btnMine">새로 보기</button></div>
+  <div id="mine"></div>
+</div>
+
+<div class="mask" id="mask"><div class="dlg" id="dlg"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var num = function (n) { return Number(n || 0).toLocaleString("ko-KR"); };
+  function toast(msg) { var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("show"); }, 2000); }
+  function buzz(ok) { try { navigator.vibrate && navigator.vibrate(ok ? 40 : [80, 60, 80]); } catch (e) {} beep(ok); }
+  var actx = null;
+  function beep(ok) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = ok ? 1400 : 300; g.gain.value = 0.08;
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + (ok ? 0.08 : 0.3));
+    } catch (e) {}
+  }
+
+  // 매장 : 모바일 장바구니와 같은 QR (s · k).  이 주소로 바로 열어도 기억
+  (function () {
+    var u = new URLSearchParams(location.search);
+    if (u.get("s") && u.get("k")) {
+      store.set("mc_s", u.get("s")); store.set("mc_k", u.get("k"));
+      try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    }
+  })();
+  var dev = store.get("mstk_dev", "");
+  if (!dev) { dev = "D" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); store.set("mstk_dev", dev); }
+  var base = location.pathname.replace(/\/m(\/.*)?$/, "/m/");
+  $("goCart").href = base;
+
+  // ---------------------------------------------------------- 휴대폰 연결 (POS 6자리 연결 코드 → 기기 키 m_t)
+  //   예전 방식 매장 QR (mc_s · mc_k) 도 그대로 됨
+  var MP = {
+    get: function (k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+    set: function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} },
+    base: function () { return location.pathname.replace(/\/m(\/.*)?$/, "/m/"); },
+    has: function () { return !!MP.get("m_t") || (!!MP.get("mc_s") && !!MP.get("mc_k")); },
+    auth: function (body) {
+      var t = MP.get("m_t");
+      if (t) body.set("t", t); else { body.set("s", MP.get("mc_s")); body.set("k", MP.get("mc_k")); }
+    },
+    lost: function () { MP.set("m_t", null); MP.set("mc_s", null); MP.set("mc_k", null); MP.show(); },
+    show: function () {
+      if (document.getElementById("mpair")) return;
+      var d = document.createElement("div");
+      d.id = "mpair";
+      d.style.cssText = "position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;font-size:16px;line-height:1.6";
+      d.innerHTML = "<div style='font-size:42px'>&#128241;</div><b style='font-size:19px'>휴대폰을 매장에 연결</b>" +
+        "<div style='color:#5A6474;font-size:14px;margin:6px 0 16px'>POS 에서 <b>[휴대폰 연결]</b> 을 누르면 나오는<br>숫자 6자리를 넣으세요 (5분 안에)</div>" +
+        "<input id='mpCode' inputmode='numeric' pattern='[0-9]*' maxlength='6' autocomplete='one-time-code' placeholder='000000' " +
+        "style='width:210px;text-align:center;font-size:34px;font-weight:800;letter-spacing:8px;border:2px solid #1D4ED8;border-radius:12px;padding:8px'>" +
+        "<input id='mpNm' maxlength='30' placeholder='이름 (예: 김민지)' style='width:210px;margin-top:10px;text-align:center;font-size:16px;border:1px solid #CBD5E1;border-radius:10px;padding:9px'>" +
+        "<button id='mpGo' style='width:210px;margin-top:12px;padding:13px;border:0;border-radius:12px;background:#1D4ED8;color:#fff;font-size:17px;font-weight:700'>연결</button>" +
+        "<div id='mpMsg' style='color:#B91C1C;font-size:14px;min-height:22px;margin-top:10px'></div>";
+      document.body.appendChild(d);
+      var code = document.getElementById("mpCode"), nm = document.getElementById("mpNm"), msg = document.getElementById("mpMsg");
+      nm.value = MP.get("mc_staff") || MP.get("mstk_staff");
+      code.focus();
+      code.oninput = function () { code.value = code.value.replace(/[^0-9]/g, "").slice(0, 6); if (code.value.length === 6 && nm.value.trim()) go(); };
+      var busy = false;
+      function go() {
+        if (busy) return;
+        if (code.value.length !== 6) { msg.textContent = "숫자 6자리를 넣으세요"; return; }
+        if (!nm.value.trim()) { msg.textContent = "이름을 넣으세요 (누가 쓰는 휴대폰인지 POS 에 보입니다)"; nm.focus(); return; }
+        busy = true; msg.textContent = "연결 중…";
+        var b = new URLSearchParams(); b.set("code", code.value); b.set("nm", nm.value.trim());
+        fetch(MP.base() + "pair", { method: "POST", body: b }).then(function (r) { return r.json(); }).then(function (j) {
+          busy = false;
+          if (j.err) { msg.textContent = j.err; code.value = ""; code.focus(); return; }
+          MP.set("m_t", j.t); MP.set("mc_s", null); MP.set("mc_k", null);
+          MP.set("mc_staff", nm.value.trim()); MP.set("mstk_staff", nm.value.trim());
+          location.reload();
+        }).catch(function () { busy = false; msg.textContent = "서버에 연결할 수 없습니다. 인터넷을 확인하세요."; });
+      }
+      document.getElementById("mpGo").onclick = go;
+      nm.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      code.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    }
+  };
+
+  function api(path, data) {
+    var body = new URLSearchParams(data || {});
+    MP.auth(body);
+    body.set("dev", dev);
+    return fetch(base + "api/" + path, { method: "POST", body: body }).then(function (r) {
+      if (r.status === 401) { noKey(); throw new Error("KEY"); }
+      return r.json();
+    }).then(function (j) { if (j && j.err) throw new Error(j.err); return j; });
+  }
+  function noKey() { MP.lost(); }
+
+  // ---------------------------------------------------------- 조사 고르기
+  var CHK = store.get("mstk_chk", "");
+  $("staff").value = store.get("mstk_staff", store.get("mc_staff", ""));
+  $("loc").value = store.get("mstk_loc", "");
+  $("staff").onchange = function () { store.set("mstk_staff", this.value.trim()); };
+  $("loc").onchange = function () { store.set("mstk_loc", this.value.trim()); };
+
+  function loadChk() {
+    return api("stk_list").then(function (rows) {
+      var sel = $("chk");
+      if (!rows.length) {
+        sel.innerHTML = '<option value="">진행중인 재고조사가 없습니다 (POS 에서 시작)</option>';
+        CHK = ""; drawLast('<div class="empty">POS [입고·재고 → 재고조사] 에서<br>[+ 새 재고조사 시작] 을 먼저 누르세요.</div>');
+        $("mine").innerHTML = ""; $("mineTot").textContent = "";
+        return;
+      }
+      if (!rows.some(function (r) { return r.chk === CHK; })) CHK = rows[0].chk;
+      sel.innerHTML = rows.map(function (r) {
+        return '<option value="' + esc(r.chk) + '"' + (r.chk === CHK ? " selected" : "") + '>' + esc(r.title || r.chk) + '  (' + esc(r.dt) + ' 시작 · ' + num(r.tot) + '개)</option>';
+      }).join("");
+      store.set("mstk_chk", CHK);
+      loadMine();
+    }).catch(function (e) { if (e.message !== "KEY") toast(e.message); });
+  }
+  $("chk").onchange = function () { CHK = this.value; store.set("mstk_chk", CHK); $("found").innerHTML = ""; loadMine(); focusQ(); };
+  $("btnRe").onclick = function () { loadChk(); };
+
+  // ---------------------------------------------------------- 수량
+  var minus = false;
+  function qty() { var n = parseInt($("qty").value, 10); if (!(n >= 1)) n = 1; if (n > 9999) n = 9999; return n; }
+  $("qm").onclick = function () { $("qty").value = Math.max(1, qty() - 1); };
+  $("qp").onclick = function () { $("qty").value = qty() + 1; };
+  $("minus").onclick = function () { minus = !minus; this.classList.toggle("on", minus); };
+  function resetQty() { $("qty").value = 1; minus = false; $("minus").classList.remove("on"); }
+
+  // ---------------------------------------------------------- 찍기
+  function drawLast(html, err) { var l = $("last"); l.innerHTML = html; l.classList.toggle("err", !!err); }
+  function focusQ() { setTimeout(function () { if (!camOn) $("q").focus(); }, 50); }
+
+  function scan(cd, q) {
+    if (!CHK) { toast("재고조사를 먼저 고르세요"); return Promise.resolve(); }
+    return api("stk_scan", { chk: CHK, cd: cd, qty: q, staff: $("staff").value.trim(), loc: $("loc").value.trim() }).then(function (r) {
+      buzz(true);
+      drawLast('<div class="nm">' + esc(r.nm) + '</div><div class="cd">' + esc(r.cd) + '</div>' +
+        '<div class="big' + (r.qty < 0 ? " neg" : "") + '">' + (r.qty > 0 ? "+" : "") + num(r.qty) + '</div>' +
+        '<div class="tot">이 조사에서 모두 <b>' + num(r.cnt) + '개</b> 셌습니다</div>');
+      resetQty(); $("found").innerHTML = "";
+      loadMine();
+    }).catch(function (e) {
+      if (e.message === "KEY") return;
+      buzz(false);
+      drawLast('<div class="nm">' + esc(e.message) + '</div><div class="cd">' + esc(cd) + '</div>', true);
+    });
+  }
+
+  function go() {
+    var v = $("q").value.trim();
+    $("q").value = "";
+    if (!v) return;
+    if (!CHK) { toast("재고조사를 먼저 고르세요"); return; }
+    var q = qty() * (minus ? -1 : 1);
+    // 숫자 · 영문만이면 바코드로 바로 찍기, 못 찾으면 이름 찾기
+    api("stk_item", { chk: CHK, q: v }).then(function (rows) {
+      var hit = rows.filter(function (r) { return r.cd === v; });
+      if (hit.length === 1) { scan(v, q); return; }
+      if (!rows.length) { buzz(false); drawLast('<div class="nm">"' + esc(v) + '" 등록되지 않은 바코드 · 상품입니다</div>', true); return; }
+      drawFound(rows);
+    }).catch(function (e) { if (e.message !== "KEY") toast(e.message); });
+    focusQ();
+  }
+  $("btnGo").onclick = go;
+  $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
+
+  function drawFound(rows) {
+    $("found").innerHTML = '<div class="sec"><span>찾은 상품 ' + rows.length + '개</span><span>[세기] 를 누르세요</span></div>' + rows.map(function (r, i) {
+      return '<div class="row"><div class="nm"><b>' + esc(r.nm) + '</b><small>' + esc(r.cd) + ' · 지금까지 ' + num(r.cnt) + '개</small></div>' +
+        '<button class="pick" data-i="' + i + '">세기</button></div>';
+    }).join("");
+    $("found").querySelectorAll(".pick").forEach(function (b) {
+      b.onclick = function () { askQty(rows[+b.dataset.i]); };
+    });
+  }
+
+  // 이름으로 고른 상품 : 수량 묻기
+  function askQty(r) {
+    $("dlg").innerHTML = '<b>' + esc(r.nm) + '</b><div class="cd">' + esc(r.cd) + ' · 지금까지 ' + num(r.cnt) + '개</div>' +
+      '<input id="dq" type="number" inputmode="numeric" value="' + qty() + '" min="1" max="9999">' +
+      '<div class="btns"><button id="dMinus">빼기</button><button class="pri" id="dOk">더하기</button></div>' +
+      '<div class="btns" style="margin-top:8px"><button id="dNo">닫기</button></div>';
+    $("mask").classList.add("show");
+    var dq = $("dq"); dq.focus(); dq.select();
+    var done = function (sign) {
+      var n = parseInt(dq.value, 10);
+      if (!(n >= 1 && n <= 9999)) { toast("수량은 1 ~ 9999"); return; }
+      $("mask").classList.remove("show");
+      scan(r.cd, n * sign); focusQ();
+    };
+    $("dOk").onclick = function () { done(1); };
+    $("dMinus").onclick = function () { done(-1); };
+    $("dNo").onclick = function () { $("mask").classList.remove("show"); focusQ(); };
+    dq.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); done(1); } });
+  }
+
+  // ---------------------------------------------------------- 내가 찍은 것 · 되돌리기
+  function loadMine() {
+    if (!CHK) return;
+    api("stk_mine", { chk: CHK }).then(function (j) {
+      $("mineTot").textContent = "합계 " + num(j.tot) + "개";
+      if (!j.rows.length) { $("mine").innerHTML = '<div class="empty">아직 찍은 것이 없습니다.</div>'; return; }
+      $("mine").innerHTML = j.rows.map(function (r) {
+        var off = r.undone === "Y", isUndo = r.undo > 0;
+        return '<div class="row' + (off ? " off" : "") + '"><div class="nm"><b>' + esc(r.nm) + '</b><small>' + esc(r.tm) +
+          (r.loc ? " · " + esc(r.loc) : "") + (isUndo ? " · 되돌리기" : "") + '</small></div>' +
+          '<div class="q' + (r.qty < 0 ? " neg" : "") + '">' + (r.qty > 0 ? "+" : "") + num(r.qty) + '</div>' +
+          (!off && !isUndo ? '<button class="undo" data-id="' + r.id + '">되돌리기</button>' : '') + '</div>';
+      }).join("");
+      $("mine").querySelectorAll("button.undo").forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm("이 줄을 되돌릴까요? (수량이 다시 빠집니다)")) return;
+          api("stk_undo", { chk: CHK, id: b.dataset.id }).then(function () { toast("되돌렸습니다"); loadMine(); })
+            .catch(function (e) { if (e.message !== "KEY") toast(e.message); });
+        };
+      });
+    }).catch(function (e) { if (e.message !== "KEY") toast(e.message); });
+  }
+  $("btnMine").onclick = loadMine;
+
+  // ---------------------------------------------------------- 카메라 (https + 지원 브라우저) : 켜 두면 계속 찍힘
+  var camOn = false;
+  if (window.isSecureContext && "BarcodeDetector" in window && navigator.mediaDevices) {
+    $("btnCam").style.display = "";
+    var det = null, stream = null, lastCd = "", lastAt = 0, busy = false;
+    $("btnCam").onclick = function () {
+      if (camOn) { stopCam(); return; }
+      det = det || new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e", "code_39", "itf"] });
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (s) {
+        stream = s; camOn = true; $("cam").style.display = ""; $("cam").srcObject = s; $("cam").play(); loop();
+        $("btnCam").textContent = "끄기";
+      }).catch(function () { toast("카메라를 쓸 수 없습니다"); });
+    };
+    var stopCam = function () {
+      camOn = false; $("cam").style.display = "none"; $("btnCam").textContent = "📷";
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    };
+    var loop = function () {
+      if (!camOn) return;
+      if (busy) { setTimeout(loop, 200); return; }
+      det.detect($("cam")).then(function (c) {
+        var cd = c.length ? c[0].rawValue : "";
+        // 같은 바코드는 1.5초 안에 다시 세지 않음
+        if (cd && !(cd === lastCd && Date.now() - lastAt < 1500)) {
+          lastCd = cd; lastAt = Date.now(); busy = true;
+          scan(cd, qty() * (minus ? -1 : 1)).then(function () { busy = false; lastAt = Date.now(); setTimeout(loop, 300); });
+        } else setTimeout(loop, 200);
+      }).catch(function () { setTimeout(loop, 400); });
+    };
+  }
+
+  // ---------------------------------------------------------- 시작
+  if (!MP.has()) MP.show();
+  else api("hello").then(function (h) {
+    if (h.store) $("brand").textContent = h.store + " · 재고조사";
+    if (h.dev_nm && !$("staff").value) { $("staff").value = h.dev_nm; store.set("mstk_staff", h.dev_nm); }
+    if (!h.items) toast("상품이 아직 서버에 없습니다. 매장 PC 의 전송 프로그램을 확인하세요.");
+    loadChk();
+  }).catch(function () {});
+  focusQ();
+})();
+</script>
+</body>
+</html>

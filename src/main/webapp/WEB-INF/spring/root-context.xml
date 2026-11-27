@@ -24,8 +24,16 @@
  -->
 
  <bean class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer">
-    <property name="locations" value="classpath:/database.properties" />
-    <property name="fileEncoding" value="UTF-8" />
+    <property name="locations">
+		<list>
+			<value>classpath:/database.properties</value>
+			<!-- 운영 서버 : WAR 밖 파일이 있으면 그 값이 이김 (비밀번호 보관) -->
+			<value>file:C:/sens-pos/database.properties</value>
+			<value>file:/etc/sens-pos/database.properties</value>
+		</list>
+	</property>
+	<property name="ignoreResourceNotFound" value="true" />
+	<property name="fileEncoding" value="UTF-8" />
 </bean>
  
 
@@ -78,6 +86,30 @@
 		<property name="connectionProperties" value="autoReconnect=true" />	
 </bean>
 
+<bean id="dataSourceSensdb" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
+	<property name="driverClassName" value="${jdbc.driver.sensdb}"/> 
+	<property name="url" value="${jdbc.url.sensdb}" /> 
+	<property name="username" value="${jdbc.username.sensdb}"/> 
+	<property name="password" value="${jdbc.password.sensdb}"/> 
+	
+	<!-- 구 버전 DBCP 속성 (maxTotal 대신 maxActive 사용) -->
+	<property name="maxActive" value="20" />        <!-- 최대 연결 수 -->
+	<property name="maxIdle" value="10" />          <!-- 최대 유휴 연결 -->
+	<property name="minIdle" value="5" />           <!-- 최소 유휴 연결 -->
+	<property name="initialSize" value="5" />       <!-- 초기 연결 수 -->
+	<property name="maxWait" value="30000" />       <!-- 연결 대기 시간 -->
+		<!-- 연결 유효성 검사 -->
+		<property name="testOnBorrow" value="true" />
+		<property name="testOnReturn" value="true" />
+		<property name="testWhileIdle" value="true" />
+		<property name="validationQuery" value="SELECT 1" />
+		<property name="timeBetweenEvictionRunsMillis" value="30000" />
+		<property name="numTestsPerEvictionRun" value="3" />
+		
+		<!-- 연결 재시도 -->
+		<property name="connectionProperties" value="autoReconnect=true" />	
+</bean>
+
 <!-- SqlSession --> 
 <bean id="sqlSessionFactory" class="org.mybatis.spring.SqlSessionFactoryBean " primary="true"> 
 	<property name="dataSource" ref="dataSource" /> 
@@ -96,6 +128,13 @@
 	<property name="configLocation" value="classpath:/mybatis-config.xml" />
 	<property name="mapperLocations" value="classpath:/sqlmap/*.xml" />
 </bean>
+
+<bean id="sqlSessionFactorySENSDB" class="org.mybatis.spring.SqlSessionFactoryBean"> 
+	<property name="dataSource" ref="dataSourceSensdb" /> 
+	<property name="configLocation" value="classpath:/mybatis-config.xml" />
+	<property name="mapperLocations" value="classpath:/sqlmap/*.xml" />
+</bean>
+
 	
 <!-- SqlSession --> 
 	<bean id="sqlSession" class="org.mybatis.spring.SqlSessionTemplate" destroy-method="clearCache"> 
@@ -106,6 +145,10 @@
 		<constructor-arg ref="sqlSessionFactoryIPS" /> 
 	</bean>
 		
+	<bean id="sqlSessionSENSDB" class="org.mybatis.spring.SqlSessionTemplate" destroy-method="clearCache"> 
+		<constructor-arg ref="sqlSessionFactorySENSDB" /> 
+	</bean>
+
 <!-- 지정된 베이스 패키지에서 DAO(Mapper) 를 검색하여 등록합니다. -->
 <bean class="org.mybatis.spring.mapper.MapperScannerConfigurer"> 
 	<property name="basePackage" value="com.sens.lush.service.dao" /> 
@@ -117,10 +160,47 @@
 	<property name="sqlSessionFactoryBeanName" value="sqlSessionFactoryIPS" />
 </bean>
 	
+<bean class="org.mybatis.spring.mapper.MapperScannerConfigurer">
+	<property name="basePackage" value="com.sens.lush.service.dao" />
+	<property name="sqlSessionFactoryBeanName" value="sqlSessionFactorySENSDB" />
+</bean>
+	
 <!-- 트랜잭션 매니저 bean 을 등록합니다. --> 
 <bean id="transactionManager" class="org.springframework.jdbc.datasource.DataSourceTransactionManager"> 
 	<property name="dataSource" ref="dataSource" /> 
 </bean>
+
+<!-- ============================================================
+     JdbcTemplate · TransactionTemplate : 본사 서버 (com.sens.pos) 가 씀
+       @Autowired @Qualifier("jdbcSensdb") JdbcTemplate  /  @Qualifier("txSensdb") TransactionTemplate
+     ============================================================ -->
+<bean id="jdbcTemplate" class="org.springframework.jdbc.core.JdbcTemplate" primary="true">
+	<property name="dataSource" ref="dataSource" />
+</bean>
+<bean id="jdbcIps" class="org.springframework.jdbc.core.JdbcTemplate">
+	<property name="dataSource" ref="dataSourceIps" />
+</bean>
+<bean id="jdbcSensdb" class="org.springframework.jdbc.core.JdbcTemplate">
+	<property name="dataSource" ref="dataSourceSensdb" />
+</bean>
+
+<bean id="transactionManagerIps" class="org.springframework.jdbc.datasource.DataSourceTransactionManager">
+	<property name="dataSource" ref="dataSourceIps" />
+</bean>
+<bean id="transactionManagerSensdb" class="org.springframework.jdbc.datasource.DataSourceTransactionManager">
+	<property name="dataSource" ref="dataSourceSensdb" />
+</bean>
+
+<bean id="txMain" class="org.springframework.transaction.support.TransactionTemplate" primary="true">
+	<property name="transactionManager" ref="transactionManager" />
+</bean>
+<bean id="txIps" class="org.springframework.transaction.support.TransactionTemplate">
+	<property name="transactionManager" ref="transactionManagerIps" />
+</bean>
+<bean id="txSensdb" class="org.springframework.transaction.support.TransactionTemplate">
+	<property name="transactionManager" ref="transactionManagerSensdb" />
+</bean>
+
 <!-- 아노테이션 기반의 트랜잭션을 사용합니다. --> 
 <tx:annotation-driven transaction-manager="transactionManager"/>
 

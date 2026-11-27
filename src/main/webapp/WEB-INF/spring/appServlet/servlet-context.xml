@@ -21,6 +21,15 @@
 	<mvc:resources mapping="/img/**" location="/resources/img/" />
 	<mvc:resources mapping="/css/**" location="/resources/css/" />
 
+	<mvc:interceptors>
+	    <mvc:interceptor>
+	        <mvc:mapping path="/admin/**" />
+	        <mvc:mapping path="/admin" />
+	        <mvc:exclude-mapping path="/admin/login" />
+	        <bean class="com.sens.lush.filter.PosAdminInterceptor" />
+	    </mvc:interceptor>
+	</mvc:interceptors>
+	
 	<!-- Multipart Resolver for File Upload -->
 	<bean id="multipartResolver" 
 	      class="org.springframework.web.multipart.commons.CommonsMultipartResolver">

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#E85D75">
+<meta name="mobile-web-app-capable" content="yes">
+<title>모바일 장바구니</title>
+<style>
+  :root { --pink:#E85D75; --pinkd:#B4233B; --ink:#1B2230; --mut:#5A6474; --line:#EEE3E5; --bg:#FFF7F8; --ok:#15803D; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family:-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-size:15px; }
+  button { font:inherit; border:0; border-radius:10px; cursor:pointer; }
+  input { font:inherit; }
+  header { position:sticky; top:0; z-index:5; background:var(--pink); color:#fff; padding:10px 12px 8px; }
+  .hrow { display:flex; align-items:center; gap:8px; }
+  .brand { font-weight:800; font-size:17px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .badge { background:#fff; color:var(--pinkd); font-weight:800; border-radius:999px; padding:4px 12px; font-size:14px; }
+  .hbtn { background:rgba(255,255,255,.2); color:#fff; padding:6px 10px; font-size:13px; }
+  .meta { display:flex; gap:6px; margin-top:8px; }
+  .meta input { flex:1; min-width:0; border:0; border-radius:8px; padding:8px 10px; font-size:14px; }
+  .meta input.staff { flex:0 0 30%; }
+  .search { display:flex; gap:6px; padding:10px 12px 6px; position:sticky; top:96px; z-index:4; background:var(--bg); }
+  .search input { flex:1; min-width:0; border:2px solid var(--pink); border-radius:10px; padding:10px 12px; font-size:16px; background:#fff; }
+  .search button { background:var(--ink); color:#fff; padding:0 14px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:2px 12px 8px; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { flex:0 0 auto; background:#fff; border:1px solid var(--line); color:var(--ink); padding:6px 12px; border-radius:999px; font-size:13px; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .list { padding:0 12px; }
+  .sec { font-size:12px; color:var(--mut); margin:10px 2px 6px; display:flex; justify-content:space-between; }
+  .item { display:flex; align-items:center; gap:10px; background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:6px; border:1px solid var(--line); }
+  .item .nm { flex:1; min-width:0; }
+  .item .nm b { display:block; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .nm small { color:var(--mut); font-size:12px; }
+  .item .pr { text-align:right; font-weight:700; white-space:nowrap; }
+  .item .pr s { display:block; color:var(--mut); font-weight:400; font-size:11px; }
+  .add { background:var(--pink); color:#fff; width:42px; height:42px; font-size:24px; line-height:1; flex:0 0 auto; }
+  .set b { color:var(--pinkd); }
+  .qty { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
+  .qty button { width:34px; height:34px; background:#F3E8EA; color:var(--ink); font-size:20px; }
+  .qty span { min-width:28px; text-align:center; font-weight:800; font-size:16px; }
+  .amt { min-width:72px; text-align:right; font-weight:800; }
+  .empty { text-align:center; color:var(--mut); padding:26px 0; font-size:14px; }
+  .pad { height:92px; }
+  footer { position:fixed; left:0; right:0; bottom:0; z-index:6; background:#fff; border-top:1px solid var(--line);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:10px; }
+  footer .sum { flex:1; }
+  footer .sum small { color:var(--mut); display:block; font-size:12px; }
+  footer .sum b { font-size:20px; }
+  footer .go { background:var(--pinkd); color:#fff; font-weight:800; font-size:16px; padding:14px 18px; }
+  footer .go:disabled { background:#C9B5B9; }
+  .tabs { display:flex; gap:0; margin:8px 12px 0; background:#F3E8EA; border-radius:10px; padding:3px; }
+  .tabs button { flex:1; background:transparent; padding:8px; font-size:14px; color:var(--mut); }
+  .tabs button.on { background:#fff; color:var(--ink); font-weight:700; }
+  .mask { position:fixed; inset:0; background:rgba(20,24,33,.55); z-index:20; display:none; align-items:center; justify-content:center; padding:20px; }
+  .mask.show { display:flex; }
+  .dlg { background:#fff; border-radius:16px; padding:22px 18px 16px; width:100%; max-width:360px; text-align:center; }
+  .dlg .big { font-size:64px; font-weight:900; color:var(--pinkd); line-height:1.1; margin:6px 0; }
+  .dlg p { color:var(--mut); margin:6px 0 14px; font-size:14px; }
+  .dlg .row { display:flex; gap:8px; }
+  .dlg .row button { flex:1; padding:12px; background:#F3E8EA; }
+  .dlg .row button.pri { background:var(--pinkd); color:#fff; font-weight:700; }
+  .cart { border-left:4px solid var(--line); }
+  .cart.W { border-left-color:var(--ok); }
+  .st { font-size:12px; padding:2px 8px; border-radius:999px; background:#EEF0F3; color:var(--mut); }
+  .st.W { background:#DCFCE7; color:var(--ok); }
+  .toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:999px; z-index:30; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:92%; }
+  .toast.show { opacity:1; }
+  video { width:100%; border-radius:12px; background:#000; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <div class="brand" id="brand">모바일 장바구니</div>
+    <span class="badge" id="badge">새 장바구니</span>
+    <button class="hbtn" id="btnNew">새로</button>
+  </div>
+  <div class="meta">
+    <input id="memo" placeholder="손님 · 팀 메모 (예: 3번 팀 왕씨)" maxlength="60">
+    <input id="staff" class="staff" placeholder="담당" maxlength="20">
+  </div>
+</header>
+
+<div class="tabs"><button id="tabShop" class="on">담기</button><button id="tabCart">장바구니 <b id="tabCnt"></b></button><button id="tabList">오늘 목록</button></div>
+
+<section id="vShop">
+  <div class="search">
+    <input id="q" type="search" inputmode="search" placeholder="바코드 · 제품명 · 세트" autocomplete="off" enterkeyhint="search">
+    <button id="btnCam" style="display:none">📷</button>
+    <button id="btnFind">찾기</button>
+  </div>
+  <div id="camBox" style="display:none;padding:0 12px 8px"><video id="cam" playsinline muted></video></div>
+  <div class="chips" id="chips"></div>
+  <div class="list" id="results"><div class="empty">바코드를 찍거나 제품명을 검색하세요.<br>블루투스 스캐너도 이 칸에 바로 찍힙니다.</div></div>
+</section>
+
+<section id="vCart" style="display:none"><div class="list" id="cartList"></div></section>
+<section id="vList" style="display:none"><div class="list" id="todayList"></div></section>
+<div class="pad"></div>
+
+<footer>
+  <div class="sum"><small id="sumCnt">0개</small><b id="sumAmt">0 원</b></div>
+  <button class="go" id="btnSave" disabled>저장 → POS</button>
+</footer>
+
+<div class="mask" id="mask"><div class="dlg" id="dlg"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var S = { seq: 0, lines: [], fav: [], favOn: "" };
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  var won = function (n) { return Number(n || 0).toLocaleString("ko-KR"); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+
+  function toast(msg) { var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("show"); }, 1800); }
+
+  // 매장 : 처음 QR 로 열 때 주소의 s (매장번호) · k (모바일 키) 를 휴대폰에 기억하고 주소에서 지움
+  (function () {
+    var u = new URLSearchParams(location.search);
+    if (u.get("s") && u.get("k")) {
+      store.set("mc_s", u.get("s")); store.set("mc_k", u.get("k"));
+      try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    }
+  })();
+
+  function api(path, data) {
+    var body = new URLSearchParams(data || {});
+    body.set("s", store.get("mc_s", ""));
+    body.set("k", store.get("mc_k", ""));
+    // 주소가 …/m 이든 …/m/ 이든 …/m/api/ 로
+    var base = location.pathname.replace(/\/m(\/.*)?$/, "/m/");
+    return fetch(base + "api/" + path, { method: "POST", body: body }).then(function (r) {
+      if (r.status === 401) { noKey(); throw new Error("KEY"); }
+      return r.json();
+    }).then(function (j) { if (j && j.err) { toast(j.err); throw new Error(j.err); } return j; });
+  }
+
+  function noKey() {
+    if (document.getElementById("nokey")) return;
+    var d = document.createElement("div");
+    d.id = "nokey";
+    d.style.cssText = "position:fixed;inset:0;z-index:50;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px;text-align:center;font-size:17px;line-height:1.6";
+    d.innerHTML = "<div style='font-size:46px'>&#128247;</div><b>매장 QR 코드를 찍어 주세요</b><div style='color:#5A6474;font-size:14px;margin-top:8px'>본사 관리 화면 [매장] 의 모바일 장바구니 QR 을<br>휴대폰 카메라로 찍으면 이 매장 화면이 열립니다.</div>";
+    document.body.appendChild(d);
+  }
+
+  // ---------------------------------------------------------- 화면 전환
+  function tab(name) {
+    ["Shop", "Cart", "List"].forEach(function (n) {
+      $("v" + n).style.display = n === name ? "" : "none";
+      $("tab" + n).classList.toggle("on", n === name);
+    });
+    if (name === "Cart") drawCart();
+    if (name === "List") loadToday();
+    if (name === "Shop") setTimeout(function () { $("q").focus(); }, 50);
+  }
+  $("tabShop").onclick = function () { tab("Shop"); };
+  $("tabCart").onclick = function () { tab("Cart"); };
+  $("tabList").onclick = function () { tab("List"); };
+
+  // ---------------------------------------------------------- 검색
+  function search() {
+    var q = $("q").value.trim();
+    if (!q) return;
+    S.favOn = ""; drawChips();
+    api("items", { q: q }).then(function (rows) {
+      // 바코드가 정확히 맞으면 바로 담기 (스캐너)
+      var hit = rows.filter(function (r) { return r.cd === q; });
+      if (hit.length === 1) { add(hit[0]); $("q").value = ""; drawResults(rows, q); return; }
+      drawResults(rows, q);
+    }).catch(function () {});
+  }
+  $("btnFind").onclick = search;
+  $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); search(); } });
+
+  function drawResults(rows, q) {
+    var box = $("results");
+    if (!rows.length) { box.innerHTML = '<div class="empty">"' + esc(q || "") + '" 에 맞는 제품이 없습니다.</div>'; return; }
+    box.innerHTML = '<div class="sec"><span>' + rows.length + '개</span><span>+ 를 누르면 담깁니다</span></div>' + rows.map(function (r, i) {
+      var cnt = qtyOf(r);
+      return '<div class="item' + (r.k === "S" ? " set" : "") + '"><div class="nm"><b>' + esc(r.nm) + '</b><small>' +
+        esc(r.cn || r.cd) + (cnt ? ' · <b style="display:inline;color:var(--pinkd)">' + cnt + '개 담김</b>' : "") + '</small></div>' +
+        '<div class="pr">' + (r.list > r.price ? '<s>' + won(r.list) + '</s>' : "") + won(r.price) + '</div>' +
+        '<button class="add" data-i="' + i + '">+</button></div>';
+    }).join("");
+    box.querySelectorAll(".add").forEach(function (b) {
+      b.onclick = function () { add(rows[+b.dataset.i]); drawResults(rows, q); };
+    });
+    S.lastRows = rows; S.lastQ = q;
+  }
+
+  function loadFav() {
+    api("fav").then(function (f) { S.fav = f; drawChips(); }).catch(function () {});
+  }
+  function drawChips() {
+    $("chips").innerHTML = S.fav.map(function (f) {
+      return '<button class="chip' + (S.favOn === f.cd ? " on" : "") + '" data-cd="' + esc(f.cd) + '">' + esc(f.nm) + '</button>';
+    }).join("");
+    $("chips").querySelectorAll(".chip").forEach(function (c) {
+      c.onclick = function () {
+        S.favOn = c.dataset.cd; drawChips();
+        api("items", { fav: S.favOn }).then(function (rows) { drawResults(rows, ""); }).catch(function () {});
+      };
+    });
+  }
+
+  // ---------------------------------------------------------- 장바구니
+  function key(r) { return r.k + ":" + r.cd; }
+  function qtyOf(r) { var l = S.lines.find(function (x) { return key(x) === key(r); }); return l ? l.qty : 0; }
+  function add(r) {
+    var l = S.lines.find(function (x) { return key(x) === key(r); });
+    if (l) l.qty++; else S.lines.push({ k: r.k, cd: r.cd, nm: r.nm, cn: r.cn, price: r.price, list: r.list, qty: 1 });
+    toast(r.nm + "  담음");
+    if (navigator.vibrate) navigator.vibrate(30);
+    sum(); keep();
+  }
+  function sum() {
+    var c = 0, a = 0;
+    S.lines.forEach(function (l) { c += l.qty; a += l.qty * l.price; });
+    $("sumCnt").textContent = S.lines.length + "종 · " + c + "개";
+    $("sumAmt").textContent = won(a) + " 원";
+    $("tabCnt").textContent = c ? c : "";
+    $("btnSave").disabled = !c;
+    $("badge").textContent = S.seq ? S.seq + " 번 수정" : "새 장바구니";
+  }
+  function drawCart() {
+    var box = $("cartList");
+    if (!S.lines.length) { box.innerHTML = '<div class="empty">아직 담긴 상품이 없습니다.</div>'; return; }
+    box.innerHTML = '<div class="sec"><span>담은 상품</span><span>- 로 0 이 되면 빠집니다</span></div>' + S.lines.map(function (l, i) {
+      return '<div class="item' + (l.k === "S" ? " set" : "") + '"><div class="nm"><b>' + esc(l.nm) + '</b><small>' + won(l.price) + ' 원</small></div>' +
+        '<div class="qty"><button data-d="-1" data-i="' + i + '">−</button><span>' + l.qty + '</span><button data-d="1" data-i="' + i + '">+</button></div>' +
+        '<div class="amt">' + won(l.qty * l.price) + '</div></div>';
+    }).join("");
+    box.querySelectorAll(".qty button").forEach(function (b) {
+      b.onclick = function () {
+        var l = S.lines[+b.dataset.i];
+        l.qty += +b.dataset.d;
+        if (l.qty <= 0) S.lines.splice(+b.dataset.i, 1);
+        sum(); keep(); drawCart();
+      };
+    });
+  }
+  // 휴대폰이 꺼지거나 새로고침해도 담던 것 유지
+  function keep() { store.set("mc_cart", JSON.stringify({ seq: S.seq, lines: S.lines, memo: $("memo").value })); }
+  function restore() {
+    try { var c = JSON.parse(store.get("mc_cart", "")); if (c) { S.seq = c.seq || 0; S.lines = c.lines || []; $("memo").value = c.memo || ""; } } catch (e) {}
+  }
+  function reset() { S.seq = 0; S.lines = []; $("memo").value = ""; keep(); sum(); drawCart(); if (S.lastRows) drawResults(S.lastRows, S.lastQ); }
+
+  $("btnNew").onclick = function () {
+    if (S.lines.length && !confirm("지금 담은 것을 버리고 새 장바구니를 시작할까요?")) return;
+    reset(); tab("Shop");
+  };
+  $("memo").oninput = keep;
+  $("staff").value = store.get("mc_staff", "");
+  $("staff").oninput = function () { store.set("mc_staff", $("staff").value); };
+
+  // ---------------------------------------------------------- 저장 → POS
+  $("btnSave").onclick = function () {
+    var lines = S.lines.map(function (l) { return l.k + ":" + l.cd + ":" + l.qty; }).join(";");
+    $("btnSave").disabled = true;
+    api("save", { seq: S.seq, memo: $("memo").value, staff: $("staff").value, lines: lines }).then(function (j) {
+      dialog('<div>카운터에서 이 번호로 불러오세요</div><div class="big">' + j.seq + '</div>' +
+        '<p>' + esc($("memo").value) + '<br>' + j.cnt + '개 · ' + won(j.amt) + ' 원</p>' +
+        '<div class="row"><button id="dEdit">계속 수정</button><button class="pri" id="dNew">새 장바구니</button></div>');
+      S.seq = j.seq; keep(); sum();
+      $("dEdit").onclick = closeDlg;
+      $("dNew").onclick = function () { closeDlg(); reset(); tab("Shop"); };
+    }).catch(function () {}).then(function () { sum(); });
+  };
+
+  function dialog(html) { $("dlg").innerHTML = html; $("mask").classList.add("show"); }
+  function closeDlg() { $("mask").classList.remove("show"); }
+
+  // ---------------------------------------------------------- 오늘 목록
+  var ST = { W: "대기", L: "POS 불러감", C: "취소" };
+  function loadToday() {
+    api("carts").then(function (rows) {
+      var box = $("todayList");
+      if (!rows.length) { box.innerHTML = '<div class="empty">오늘 저장한 장바구니가 없습니다.</div>'; return; }
+      box.innerHTML = '<div class="sec"><span>오늘 ' + rows.length + '건</span><span>대기 중인 것만 고칠 수 있습니다</span></div>' + rows.map(function (r) {
+        return '<div class="item cart ' + r.st + '" data-seq="' + r.seq + '" data-st="' + r.st + '">' +
+          '<div style="font-size:26px;font-weight:900;color:var(--pinkd);min-width:44px;text-align:center">' + r.seq + '</div>' +
+          '<div class="nm"><b>' + esc(r.memo || "(메모 없음)") + '</b><small>' + esc(r.staff) + ' · ' + r.tm + ' · ' + r.cnt + '개' +
+          (r.st === "L" && r.pos ? ' · POS ' + esc(r.pos) : "") + '</small></div>' +
+          '<div class="pr">' + won(r.amt) + '<br><span class="st ' + r.st + '">' + (ST[r.st] || r.st) + '</span></div></div>';
+      }).join("");
+      box.querySelectorAll(".cart").forEach(function (c) {
+        c.onclick = function () { openCart(+c.dataset.seq, c.dataset.st); };
+      });
+    }).catch(function () {});
+  }
+  function openCart(seq, st) {
+    if (st !== "W") { toast(seq + " 번은 " + (ST[st] || st) + " 상태입니다"); return; }
+    dialog('<div class="big">' + seq + '</div><p>이 장바구니를 어떻게 할까요?</p>' +
+      '<div class="row"><button id="dCxl">취소 처리</button><button class="pri" id="dOpen">열어서 수정</button></div>' +
+      '<div class="row" style="margin-top:8px"><button id="dClose">닫기</button></div>');
+    $("dClose").onclick = closeDlg;
+    $("dCxl").onclick = function () {
+      if (!confirm(seq + " 번 장바구니를 취소할까요?")) return;
+      api("cancel", { seq: seq }).then(function () { closeDlg(); toast(seq + " 번 취소"); if (S.seq === seq) reset(); loadToday(); }).catch(function () {});
+    };
+    $("dOpen").onclick = function () {
+      if (S.lines.length && S.seq !== seq && !confirm("지금 담은 것을 버리고 " + seq + " 번을 열까요?")) return;
+      api("cart", { seq: seq }).then(function (c) {
+        S.seq = c.seq; S.lines = c.lines; $("memo").value = c.memo; keep(); sum(); closeDlg(); tab("Cart");
+      }).catch(function () {});
+    };
+  }
+
+  // ---------------------------------------------------------- 카메라 바코드 (https 또는 지원 브라우저에서만)
+  if (window.isSecureContext && "BarcodeDetector" in window && navigator.mediaDevices) {
+    $("btnCam").style.display = "";
+    var det = null, stream = null, scanning = false;
+    $("btnCam").onclick = function () {
+      if (scanning) { stopCam(); return; }
+      det = det || new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "code_39"] });
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (s) {
+        stream = s; scanning = true; $("camBox").style.display = ""; $("cam").srcObject = s; $("cam").play(); loop();
+      }).catch(function () { toast("카메라를 쓸 수 없습니다"); });
+    };
+    function stopCam() { scanning = false; $("camBox").style.display = "none"; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+    function loop() {
+      if (!scanning) return;
+      det.detect($("cam")).then(function (c) {
+        if (c.length) { $("q").value = c[0].rawValue; stopCam(); search(); } else setTimeout(loop, 250);
+      }).catch(function () { setTimeout(loop, 400); });
+    }
+  }
+
+  // ---------------------------------------------------------- 시작
+  restore(); sum();
+  if (!store.get("mc_s", "")) noKey();
+  else api("hello").then(function (h) {
+    if (h.store) $("brand").textContent = h.store + " · 모바일";
+    if (!h.items) toast("상품이 아직 서버에 없습니다. 매장 PC 의 전송 프로그램을 확인하세요.");
+    loadFav();
+  }).catch(function () {});
+  $("q").focus();
+})();
+</script>
+</body>
+</html>
