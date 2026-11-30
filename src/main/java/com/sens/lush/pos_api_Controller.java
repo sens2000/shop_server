@@ -88,6 +88,8 @@ public class pos_api_Controller {
                 case "mdev_off":   r = tx.execute(st -> mdevOff(shop, in)); break;
                 case "mstk_open":  r = tx.execute(st -> mstkOpen(shop, in)); break;
                 case "mstk_pull":  r = mstkPull(shop, in); break;
+                case "restore":    r = restore(shop, in); break;
+                case "restore_cnt": r = restoreCnt(shop); break;
                 default:           r = PosJson.map("ok", 0, "err", "없는 기능 : " + fn);
             }
             json(res, 200, r);
@@ -174,6 +176,9 @@ public class pos_api_Controller {
                 n(h, "team_no"), n(h, "agency_cd"), n(h, "agency_nm"), n(h, "guide_cd"), n(h, "guide_nm"),
                 d(h, "tot_amt"), d(h, "disc_amt"), d(h, "use_point"), d(h, "sale_amt"), n(h, "pay_type"), dn(h, "cny_rate"),
                 def(n(h, "status"), "N"), n(h, "org_sale_no"), def(n(h, "cxl_yn"), "N"), PosJson.str(h));
+        // 판매사원 (의류 · add_apparel.sql 을 실행하기 전이면 건너뜀)
+        if (n(h, "staff_id") != null) apparel(() -> jdbc.update("UPDATE sale_h SET staff_id = ? WHERE shop_no = ? AND sale_no = ?",
+                cut(s(h, "staff_id"), 20), shopNo, no));
         jdbc.update("DELETE FROM sale_d WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         jdbc.update("DELETE FROM sale_pay WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         List<Object[]> dArgs = new ArrayList<>();
@@ -212,7 +217,13 @@ public class pos_api_Controller {
     public static final Set<String> TABLES = new HashSet<>(Arrays.asList(
             "tb_vendor", "tb_agency", "tb_guide", "tb_land", "tb_member", "tb_point_hist",
             "tb_in_h", "tb_in_d", "tb_vendor_pay", "tb_card_appr", "tb_cash_rcpt",
-            "tb_item", "tb_fav_grp", "tb_set_h"));
+            "tb_item", "tb_fav_grp", "tb_set_h",
+            // 의류 (POS v1.2)
+            "tb_style", "tb_color", "tb_size_grp", "tb_stock", "tb_rebate_rule", "tb_markdown",
+            // 복구용 (매장 설정 · 직원 · 세트 구성 · 회원권 · 피부관리 · 단체 팀 · 일마감)
+            "tb_set_d", "tb_grade", "tb_point_excl", "tb_mem_pass", "tb_skin_menu", "tb_skin_room", "tb_skin_staff", "tb_skin_book",
+            "tb_user", "tb_config", "tb_shop", "tb_pos", "tb_brand", "tb_brand_rule", "tb_comm_rule", "tb_taxfree_rate", "tb_team",
+            "tb_day_close"));
 
     @SuppressWarnings("unchecked")
     Map<String, Object> rows(Shop shop, Map<String, Object> in) {
@@ -253,6 +264,44 @@ public class pos_api_Controller {
                         "fav_sort = VALUES(fav_sort), upd_dt = NOW()",
                         shop, s(r, "item_cd"), cut(s(r, "item_nm"), 60), n(r, "item_cn"), d(r, "price"), d(r, "list_price"),
                         def(n(r, "sale_yn"), "Y"), n(r, "fav_cd"), d(r, "fav_sort").intValue());
+                apparel(() -> jdbc.update("UPDATE m_item SET style_cd = ?, color_cd = ?, size_cd = ?, brand_cd = ? WHERE shop_no = ? AND item_cd = ?",
+                        n(r, "style_cd"), n(r, "color_cd"), n(r, "size_cd"), n(r, "brand_cd"), shop, s(r, "item_cd")));
+                break;
+            case "tb_style":
+                apparel(() -> jdbc.update("INSERT INTO m_style (shop_no, style_cd, style_nm, brand_cd, season, cat_nm, size_grp, tag_price, price, sale_yn, upd_dt) " +
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE style_nm = VALUES(style_nm), brand_cd = VALUES(brand_cd), " +
+                        "season = VALUES(season), cat_nm = VALUES(cat_nm), size_grp = VALUES(size_grp), tag_price = VALUES(tag_price), " +
+                        "price = VALUES(price), sale_yn = VALUES(sale_yn), upd_dt = NOW()",
+                        shop, s(r, "style_cd"), cut(s(r, "style_nm"), 60), n(r, "brand_cd"), n(r, "season"), n(r, "cat_nm"), n(r, "size_grp"),
+                        d(r, "tag_price"), d(r, "price"), def(n(r, "sale_yn"), "Y")));
+                break;
+            case "tb_color":
+                apparel(() -> jdbc.update("INSERT INTO m_color (shop_no, color_cd, color_nm, sort_no) VALUES (?,?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE color_nm = VALUES(color_nm), sort_no = VALUES(sort_no)",
+                        shop, s(r, "color_cd"), cut(s(r, "color_nm"), 20), d(r, "sort_no").intValue()));
+                break;
+            case "tb_size_grp":
+                apparel(() -> jdbc.update("INSERT INTO m_size_grp (shop_no, grp_cd, grp_nm, sizes, sort_no) VALUES (?,?,?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE grp_nm = VALUES(grp_nm), sizes = VALUES(sizes), sort_no = VALUES(sort_no)",
+                        shop, s(r, "grp_cd"), cut(s(r, "grp_nm"), 30), cut(s(r, "sizes"), 250), d(r, "sort_no").intValue()));
+                break;
+            case "tb_stock":
+                apparel(() -> jdbc.update("INSERT INTO m_stock (shop_no, item_cd, qty, upd_dt) VALUES (?,?,?,NOW()) " +
+                        "ON DUPLICATE KEY UPDATE qty = VALUES(qty), upd_dt = NOW()", shop, s(r, "item_cd"), d(r, "qty").intValue()));
+                break;
+            case "tb_rebate_rule":
+                apparel(() -> jdbc.update("INSERT INTO m_rebate_rule (shop_no, rule_id, target_type, target_cd, staff_id, rate, fix_amt, from_dt, to_dt, use_yn) " +
+                        "VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE target_type = VALUES(target_type), target_cd = VALUES(target_cd), " +
+                        "staff_id = VALUES(staff_id), rate = VALUES(rate), fix_amt = VALUES(fix_amt), from_dt = VALUES(from_dt), to_dt = VALUES(to_dt), use_yn = VALUES(use_yn)",
+                        shop, d(r, "rule_id").intValue(), def(n(r, "target_type"), "A"), n(r, "target_cd"), n(r, "staff_id"), d(r, "rate"), d(r, "fix_amt"),
+                        date(r, "from_dt"), date(r, "to_dt"), def(n(r, "use_yn"), "Y")));
+                break;
+            case "tb_markdown":
+                apparel(() -> jdbc.update("INSERT INTO m_markdown (shop_no, md_id, target_type, target_cd, rate, from_dt, to_dt, use_yn, memo) " +
+                        "VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE target_type = VALUES(target_type), target_cd = VALUES(target_cd), rate = VALUES(rate), " +
+                        "from_dt = VALUES(from_dt), to_dt = VALUES(to_dt), use_yn = VALUES(use_yn), memo = VALUES(memo)",
+                        shop, d(r, "md_id").intValue(), def(n(r, "target_type"), "A"), n(r, "target_cd"), d(r, "rate"), date(r, "from_dt"), date(r, "to_dt"),
+                        def(n(r, "use_yn"), "Y"), cut(s(r, "memo"), 100)));
                 break;
             case "tb_fav_grp":
                 jdbc.update("INSERT INTO m_fav (shop_no, fav_cd, fav_nm, sort_no, use_yn) VALUES (?,?,?,?,?) " +
@@ -274,7 +323,26 @@ public class pos_api_Controller {
             case "tb_item": jdbc.update("DELETE FROM m_item WHERE shop_no = ? AND item_cd = ?", shop, key); break;
             case "tb_fav_grp": jdbc.update("DELETE FROM m_fav WHERE shop_no = ? AND fav_cd = ?", shop, key); break;
             case "tb_set_h": jdbc.update("DELETE FROM m_set WHERE shop_no = ? AND set_cd = ?", shop, key); break;
+            case "tb_style": apparel(() -> jdbc.update("DELETE FROM m_style WHERE shop_no = ? AND style_cd = ?", shop, key)); break;
+            case "tb_color": apparel(() -> jdbc.update("DELETE FROM m_color WHERE shop_no = ? AND color_cd = ?", shop, key)); break;
+            case "tb_size_grp": apparel(() -> jdbc.update("DELETE FROM m_size_grp WHERE shop_no = ? AND grp_cd = ?", shop, key)); break;
+            case "tb_stock": apparel(() -> jdbc.update("DELETE FROM m_stock WHERE shop_no = ? AND item_cd = ?", shop, key)); break;
+            case "tb_rebate_rule": apparel(() -> jdbc.update("DELETE FROM m_rebate_rule WHERE shop_no = ? AND rule_id = ?", shop, key)); break;
+            case "tb_markdown": apparel(() -> jdbc.update("DELETE FROM m_markdown WHERE shop_no = ? AND md_id = ?", shop, key)); break;
             default:
+        }
+    }
+
+    /** 의류 표 반영 : add_apparel.sql 을 아직 실행하지 않았으면 (표 · 칸 없음) 건너뛰고 한 번만 알림 */
+    static volatile boolean apparelWarned = false;
+    void apparel(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!apparelWarned) {
+                apparelWarned = true;
+                log.warn("의류 자료 반영 건너뜀 (sql/add_apparel.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
         }
     }
 
@@ -408,6 +476,78 @@ public class pos_api_Controller {
                     cnt[0]++;
                 }, shop.no, no, after);
         return PosJson.map("ok", 1, "rows", sb.toString(), "last", last[0], "more", cnt[0] >= 2000 ? 1 : 0);
+    }
+
+    // ------------------------------------------------------------ /api/restore  /api/restore_cnt
+    // 매장 DB 복구 : 본사에 있는 매장 자료를 POS 로 돌려줌 (sync_row 의 POS 행 JSON, 매출은 sale_h · sale_d · sale_pay 의 raw)
+    //   {"tbl":"tb_member","after":"마지막 키"} → rows : 행마다 "칸\u001d값\u001f칸\u001d값…" (NULL = \u0015), 행은 \u001e
+    //   last : 다음 요청의 after,  more : 1 이면 더 있음
+    static final String GS = "\u001d", NUL = "\u0015";
+    static final int RESTORE_PAGE = 300;
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> restore(Shop shop, Map<String, Object> in) {
+        String tbl = s(in, "tbl"), after = s(in, "after");
+        List<String[]> got = new ArrayList<>();   // {키, JSON}
+        switch (tbl) {
+            case "tb_sale_h":
+                jdbc.query("SELECT sale_no, raw FROM sale_h WHERE shop_no = ? AND sale_no > ? AND raw IS NOT NULL ORDER BY sale_no LIMIT " + RESTORE_PAGE,
+                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, after);
+                break;
+            case "tb_sale_d":
+            case "tb_sale_pay": {
+                String t = "tb_sale_d".equals(tbl) ? "sale_d" : "sale_pay";
+                String[] k = after.split("\\|", -1);
+                String no = k.length > 0 ? k[0] : "";
+                int seq = k.length > 1 && k[1].matches("-?\\d+") ? Integer.parseInt(k[1]) : -1;
+                jdbc.query("SELECT CONCAT(sale_no, '|', seq), raw FROM " + t + " WHERE shop_no = ? AND (sale_no > ? OR (sale_no = ? AND seq > ?)) " +
+                        "AND raw IS NOT NULL ORDER BY sale_no, seq LIMIT " + RESTORE_PAGE,
+                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, no, no, seq);
+                break;
+            }
+            default:
+                if (!TABLES.contains(tbl)) return PosJson.map("ok", 0, "err", "복구하지 않는 테이블 : " + tbl);
+                jdbc.query("SELECT row_key, data FROM sync_row WHERE shop_no = ? AND tbl = ? AND del_yn = 'N' AND row_key > ? ORDER BY row_key LIMIT " + RESTORE_PAGE,
+                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, tbl, after);
+        }
+        StringBuilder sb = new StringBuilder();
+        String last = after;
+        for (String[] g : got) {
+            last = g[0];
+            Map<String, Object> m;
+            try {
+                m = new LinkedHashMap<>(PosJson.obj(g[1]));
+            } catch (Exception e) {
+                continue;
+            }
+            m.remove("sync_key");
+            m.remove("shop_no");
+            StringBuilder row = new StringBuilder();
+            for (Map.Entry<String, Object> e : m.entrySet()) {
+                Object v = e.getValue();
+                if (v instanceof Map || v instanceof Collection) continue;
+                if (row.length() > 0) row.append(US);
+                row.append(clean(e.getKey())).append(GS).append(v == null ? NUL : clean(String.valueOf(v)));
+            }
+            if (sb.length() > 0) sb.append(RS);
+            sb.append(row);
+        }
+        return PosJson.map("ok", 1, "rows", sb.toString(), "last", last, "more", got.size() >= RESTORE_PAGE ? 1 : 0, "cnt", got.size());
+    }
+
+    /** 복구할 자료 수 (테이블별) */
+    Map<String, Object> restoreCnt(Shop shop) {
+        StringBuilder sb = new StringBuilder();
+        jdbc.query("SELECT tbl, COUNT(*) FROM sync_row WHERE shop_no = ? AND del_yn = 'N' GROUP BY tbl ORDER BY tbl", (RowCallbackHandler) rs -> {
+            if (sb.length() > 0) sb.append(US);
+            sb.append(rs.getString(1)).append('=').append(rs.getLong(2));
+        }, shop.no);
+        Long h = jdbc.queryForObject("SELECT COUNT(*) FROM sale_h WHERE shop_no = ?", Long.class, shop.no);
+        Long d = jdbc.queryForObject("SELECT COUNT(*) FROM sale_d WHERE shop_no = ?", Long.class, shop.no);
+        Long p = jdbc.queryForObject("SELECT COUNT(*) FROM sale_pay WHERE shop_no = ?", Long.class, shop.no);
+        if (sb.length() > 0) sb.append(US);
+        sb.append("tb_sale_h=").append(h).append(US).append("tb_sale_d=").append(d).append(US).append("tb_sale_pay=").append(p);
+        return PosJson.map("ok", 1, "cnt", sb.toString());
     }
 
     // ------------------------------------------------------------ 도우미

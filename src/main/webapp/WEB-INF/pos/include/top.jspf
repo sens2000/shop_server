@@ -41,6 +41,7 @@
   <ul class="navbar-nav me-auto">
     <li class="nav-item"><a class="nav-link${menu == 'shops' ? ' active' : ''}" href="${ctx}/admin/shops">매장 관리</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'report' ? ' active' : ''}" href="${ctx}/admin/report">매출 보고서</a></li>
+    <li class="nav-item"><a class="nav-link${menu == 'apparel' ? ' active' : ''}" href="${ctx}/admin/apparel">의류</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'data' ? ' active' : ''}" href="${ctx}/admin/data">매장 자료</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'items' ? ' active' : ''}" href="${ctx}/admin/items">신제품</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'notices' ? ' active' : ''}" href="${ctx}/admin/notices">공지사항</a></li>
