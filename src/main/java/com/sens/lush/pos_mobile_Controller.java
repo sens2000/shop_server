@@ -128,7 +128,7 @@ public class pos_mobile_Controller {
             String o;
             try {
                 switch (fn) {
-                    case "hello":  o = "{\"ok\":1,\"shop\":" + js(no) + ",\"store\":" + js(store) + ",\"dev_nm\":" + js(devNm) + ",\"items\":" + count(no) + "}"; break;
+                    case "hello":  o = "{\"ok\":1,\"shop\":" + js(no) + ",\"store\":" + js(store) + ",\"dev_nm\":" + js(devNm) + ",\"items\":" + count(no) + ",\"nail\":" + nail(no) + "}"; break;
                     case "fav":    o = fav(no); break;
                     case "items":  o = items(no, nz(p.get("q")).trim(), nz(p.get("fav")).trim()); break;
                     case "carts":  o = carts(no); break;
@@ -152,6 +152,16 @@ public class pos_mobile_Controller {
         }
     }
 
+    /** 네일 매장 (시술 메뉴가 있음) 이면 1 : 휴대폰 [사진] 버튼.  add_nail.sql 전이면 0 */
+    int nail(String shop) {
+        try {
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM m_nail_menu WHERE shop_no = ?", Long.class, shop);
+            return n != null && n > 0 ? 1 : 0;
+        } catch (org.springframework.dao.DataAccessException e) {
+            return 0;
+        }
+    }
+
     long count(String shop) {
         Long n = jdbc.queryForObject("SELECT COUNT(*) FROM m_item WHERE shop_no = ?", Long.class, shop);
         return n == null ? 0 : n;
@@ -167,6 +177,20 @@ public class pos_mobile_Controller {
         return sb.append(']').toString();
     }
 
+    /** m_set_d 표가 있는지 (add_set_d.sql 실행 여부, 한 번만 확인) */
+    private volatile Boolean setDOk;
+    boolean setDOk() {
+        if (setDOk == null) {
+            try {
+                jdbc.queryForObject("SELECT COUNT(*) FROM m_set_d WHERE 1 = 0", Integer.class);
+                setDOk = Boolean.TRUE;
+            } catch (Exception e) {
+                setDOk = Boolean.FALSE;
+            }
+        }
+        return setDOk;
+    }
+
     String items(String shop, String q, String fav) {
         StringBuilder sb = new StringBuilder("[");
         if (!fav.isEmpty()) {
@@ -176,12 +200,16 @@ public class pos_mobile_Controller {
         }
         if (q.isEmpty()) return "[]";
         String like = "%" + q.replace("\\", "").replace("%", "").replace("_", "\\_") + "%";
-        jdbc.query("SELECT set_cd, set_nm, set_price FROM m_set WHERE shop_no = ? AND use_yn = 'Y' " +
+        // 세트 : 구성 (m_set_d → 상품명 × 수량) 을 cn 칸에 보여 줌 (add_set_d.sql 전이면 구성 없이)
+        String comp = setDOk() ? "(SELECT GROUP_CONCAT(CONCAT(IFNULL(i.item_nm, d.item_cd), ' x', d.qty) ORDER BY d.seq SEPARATOR ', ') " +
+                "FROM m_set_d d LEFT JOIN m_item i ON i.shop_no = d.shop_no AND i.item_cd = d.item_cd " +
+                "WHERE d.shop_no = m_set.shop_no AND d.set_cd = m_set.set_cd)" : "''";
+        jdbc.query("SELECT set_cd, set_nm, set_price, IFNULL(" + comp + ", '') FROM m_set WHERE shop_no = ? AND use_yn = 'Y' " +
                 "AND (fr_dt IS NULL OR fr_dt <= CURDATE()) AND (to_dt IS NULL OR to_dt >= CURDATE()) " +
                 "AND (set_cd = ? OR set_nm LIKE ?) ORDER BY set_nm LIMIT 20", (RowCallbackHandler) rs -> {
                     if (sb.length() > 1) sb.append(',');
                     sb.append("{\"k\":\"S\",\"cd\":").append(js(rs.getString(1))).append(",\"nm\":").append(js("[세트] " + rs.getString(2)))
-                      .append(",\"cn\":\"\",\"price\":").append(rs.getLong(3)).append(",\"list\":").append(rs.getLong(3)).append('}');
+                      .append(",\"cn\":").append(js(rs.getString(4))).append(",\"price\":").append(rs.getLong(3)).append(",\"list\":").append(rs.getLong(3)).append('}');
                 }, shop, q, like);
         addItems(sb, "SELECT item_cd, item_nm, IFNULL(item_cn, ''), price, IFNULL(list_price, 0) FROM m_item " +
                 "WHERE shop_no = ? AND sale_yn = 'Y' AND (item_cd = ? OR item_cd LIKE ? OR item_nm LIKE ? OR item_cn LIKE ?) " +

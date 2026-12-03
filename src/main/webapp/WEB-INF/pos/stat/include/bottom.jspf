@@ -1,0 +1,13 @@
+<%@ page pageEncoding="UTF-8" %>
+</main>
+</div>
+</div>
+<nav class="tabbar" aria-label="아래 메뉴">
+  <a href="${ctx}/stat/" class="${menu == 'dash' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>홈</a>
+  <a href="${ctx}/stat/sales" class="${menu == 'sales' || menu == 'card' || menu == 'pass' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>매출</a>
+  <a href="${ctx}/stat/purchase" class="${menu == 'purchase' || menu == 'compare' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18l-2 13H5zM8 7V5a4 4 0 0 1 8 0v2"/></svg>매입</a>
+  <a href="${ctx}/stat/stock" class="${menu == 'stock' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></svg>재고</a>
+  <a href="${ctx}/stat/members" class="${menu == 'members' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>회원</a>
+</nav>
+</body>
+</html>

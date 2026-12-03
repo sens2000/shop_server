@@ -50,6 +50,52 @@ public class pos_api_Controller {
         json(res, 200, PosJson.map("ok", 1, "server_dt", now()));
     }
 
+    // ---- 톰캣 콘솔 (catalina.out) 에 POS 전송 기록 : sens-pos.properties  pos.log=N 이면 끔,  pos.log=ALL 이면 받기 · 확인도
+    private static final java.time.format.DateTimeFormatter LOG_TM = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss");
+
+    private void posLog(String fn, String shopNo, Map<String, Object> in, Map<String, Object> r, long ms) {
+        try {
+            String mode = PosConf.get("pos.log", "Y").toUpperCase();
+            if ("N".equals(mode)) return;
+            boolean data = "sales".equals(fn) || "rows".equals(fn) || "close".equals(fn) || fn.startsWith("resync") || "grp_items".equals(fn);
+            if (!data && !"ALL".equals(mode)) return;
+            Object ok = r == null ? null : r.get("ok");
+            StringBuilder b = new StringBuilder();
+            b.append('[').append(java.time.LocalDateTime.now(PosConf.KST).format(LOG_TM)).append("] POS ").append(shopNo).append(' ');
+            switch (fn) {
+                case "sales":
+                    b.append("매출 ").append(list(in, "h").size()).append("건 → 저장 ").append(r.get("cnt"));
+                    break;
+                case "rows":
+                    b.append(s(in, "tbl")).append(' ').append(list(in, "rows").size()).append("행");
+                    if (!list(in, "del").isEmpty()) b.append(" · 삭제 ").append(list(in, "del").size());
+                    b.append(" → 반영 ").append(r.get("cnt"));
+                    break;
+                case "grp_items":
+                    if ("M".equals(r.get("role")) && !"0".equals(String.valueOf(r.get("cnt"))))
+                        b.append("그룹 제품 받기 (대표 ").append(r.get("rep")).append(") ").append(r.get("cnt")).append("개");
+                    else return;
+                    break;
+                case "resync_begin":
+                    b.append("다시 보내기 시작 (기준 ").append(r.get("since")).append(")");
+                    break;
+                case "resync_end":
+                    b.append(s(in, "tbl")).append(" 다시 보내기 끝 → 매장에 없는 줄 정리 ").append(r.get("cnt"));
+                    break;
+                case "close":
+                    b.append("대사 ").append(s(in, "sale_date")).append(" POS ").append(s(in, "cnt")).append("건");
+                    if (r.get("cnt") != null) b.append(" / 서버 ").append(r.get("cnt")).append("건");
+                    break;
+                default:
+                    b.append(fn);
+            }
+            b.append("  ").append(ms).append("ms");
+            if (!"1".equals(String.valueOf(ok))) b.append("  실패 : ").append(r == null ? "" : r.get("err"));
+            else if (r.get("err") != null && !String.valueOf(r.get("err")).isEmpty()) b.append("  오류 : ").append(String.valueOf(r.get("err")).replace('\n', ' '));
+            System.out.println(b);
+        } catch (Exception ignore) { }
+    }
+
     @PostMapping("/api/{fn}")
     public void api(@PathVariable("fn") String fn, HttpServletRequest req, HttpServletResponse res) throws IOException {
         Map<String, Object> in;
@@ -74,12 +120,16 @@ public class pos_api_Controller {
                 return;
             }
             AuthGuard.ok(who);
+            long t0 = System.currentTimeMillis();
             Map<String, Object> r;
             switch (fn) {
                 case "license":    r = tx.execute(st -> license(shop, in, req.getRemoteAddr())); break;
                 case "sales":      r = sales(shop, in); break;
                 case "close":      r = tx.execute(st -> close(shop, in)); break;
                 case "rows":       r = tx.execute(st -> rows(shop, in)); break;
+                case "resync_begin": r = resyncBegin(); break;
+                case "grp_items":  r = grpItems(shop, in); break;
+                case "resync_end": r = tx.execute(st -> resyncEnd(shop, in)); break;
                 case "pull":       r = pull(shop, in); break;
                 case "mcart_list": r = mcartList(shop, in); break;
                 case "mcart_set":  r = tx.execute(st -> mcartSet(shop, in)); break;
@@ -92,6 +142,7 @@ public class pos_api_Controller {
                 case "restore_cnt": r = restoreCnt(shop); break;
                 default:           r = PosJson.map("ok", 0, "err", "없는 기능 : " + fn);
             }
+            posLog(fn, shop.no, in, r, System.currentTimeMillis() - t0);
             json(res, 200, r);
         } catch (Exception e) {
             log.error("API 오류 " + fn, e);
@@ -142,7 +193,24 @@ public class pos_api_Controller {
         if ("S".equals(shop.status)) return PosJson.map("ok", 0, "err", "사용이 정지된 매장은 매출을 받지 않습니다");
         Map<String, List<Map<String, Object>>> dBy = group(list(in, "d")), pBy = group(list(in, "pay"));
         List<String> saved = new ArrayList<>(), errs = new ArrayList<>();
-        for (Object o : list(in, "h")) {
+        // 1) 묶음 전체를 한 트랜잭션으로 (커밋 한 번 → 영수증마다 커밋하던 것보다 훨씬 빠름)
+        List<String> all = new ArrayList<>();
+        try {
+            tx.execute(st -> {
+                for (Object o : list(in, "h")) {
+                    Map<String, Object> h = (Map<String, Object>) o;
+                    String no = s(h, "sale_no");
+                    if (no.isEmpty()) continue;
+                    saveSale(shop.no, h, dBy.getOrDefault(no, Collections.emptyList()), pBy.getOrDefault(no, Collections.emptyList()));
+                    all.add(no);
+                }
+                return null;
+            });
+            saved.addAll(all);
+        } catch (Exception batchErr) {
+            all.clear();   // 한 건이라도 오류면 전체 되돌리고 아래에서 한 건씩 (오류 건만 빠짐)
+        }
+        if (saved.isEmpty()) for (Object o : list(in, "h")) {
             Map<String, Object> h = (Map<String, Object>) o;
             String no = s(h, "sale_no");
             if (no.isEmpty()) continue;
@@ -160,6 +228,18 @@ public class pos_api_Controller {
         return PosJson.map("ok", 1, "saved", String.join(",", saved), "cnt", saved.size(), "err", String.join("\n", errs));
     }
 
+    // 매출일 : 영업일자 chdate (YYYYMMDD) 가 있으면 그 날, 없으면 판매 시각의 날짜
+    static java.sql.Date saleDate(Map<String, Object> h, Timestamp dt) {
+        Object o = h.get("chdate");
+        String c = o == null ? "" : o.toString().trim().replace("-", "");
+        if (c.matches("\\d{8}")) {
+            try {
+                return java.sql.Date.valueOf(c.substring(0, 4) + "-" + c.substring(4, 6) + "-" + c.substring(6, 8));
+            } catch (IllegalArgumentException e) { /* 잘못된 날짜면 판매 시각 */ }
+        }
+        return new java.sql.Date(dt.getTime());
+    }
+
     void saveSale(String shopNo, Map<String, Object> h, List<Map<String, Object>> ds, List<Map<String, Object>> ps) {
         String no = s(h, "sale_no");
         Timestamp dt = ts(h, "sale_dt");
@@ -172,13 +252,20 @@ public class pos_api_Controller {
                 "guide_nm=VALUES(guide_nm), tot_amt=VALUES(tot_amt), disc_amt=VALUES(disc_amt), use_point=VALUES(use_point), sale_amt=VALUES(sale_amt), " +
                 "pay_type=VALUES(pay_type), cny_rate=VALUES(cny_rate), status=VALUES(status), org_sale_no=VALUES(org_sale_no), cxl_yn=VALUES(cxl_yn), " +
                 "raw=VALUES(raw), recv_dt=NOW()",
-                shopNo, no, dt, new java.sql.Date(dt.getTime()), n(h, "pos_no"), n(h, "user_id"), n(h, "cust_type"), n(h, "mem_no"),
+                shopNo, no, dt, saleDate(h, dt), n(h, "pos_no"), n(h, "user_id"), n(h, "cust_type"), n(h, "mem_no"),
                 n(h, "team_no"), n(h, "agency_cd"), n(h, "agency_nm"), n(h, "guide_cd"), n(h, "guide_nm"),
                 d(h, "tot_amt"), d(h, "disc_amt"), d(h, "use_point"), d(h, "sale_amt"), n(h, "pay_type"), dn(h, "cny_rate"),
                 def(n(h, "status"), "N"), n(h, "org_sale_no"), def(n(h, "cxl_yn"), "N"), PosJson.str(h));
         // 판매사원 (의류 · add_apparel.sql 을 실행하기 전이면 건너뜀)
         if (n(h, "staff_id") != null) apparel(() -> jdbc.update("UPDATE sale_h SET staff_id = ? WHERE shop_no = ? AND sale_no = ?",
                 cut(s(h, "staff_id"), 20), shopNo, no));
+        // 영업일자 chdate (add_vendor_pack.sql 전이면 건너뜀)
+        if (n(h, "chdate") != null) mig(() -> jdbc.update("UPDATE sale_h SET chdate = ? WHERE shop_no = ? AND sale_no = ?",
+                cut(s(h, "chdate"), 8), shopNo, no));
+        // 현금 · 카드 금액 (add_cashcard.sql 전이면 건너뜀)
+        if (n(h, "cashamt") != null || n(h, "cardamt") != null)
+            cashCard(() -> jdbc.update("UPDATE sale_h SET cashamt = ?, cardamt = ? WHERE shop_no = ? AND sale_no = ?",
+                    d(h, "cashamt"), d(h, "cardamt"), shopNo, no));
         jdbc.update("DELETE FROM sale_d WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         jdbc.update("DELETE FROM sale_pay WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         List<Object[]> dArgs = new ArrayList<>();
@@ -188,6 +275,25 @@ public class pos_api_Controller {
         if (!dArgs.isEmpty())
             jdbc.batchUpdate("INSERT INTO sale_d (shop_no, sale_no, seq, item_cd, item_nm, brand_cd, brand_nm, set_cd, qty, price, disc_amt, amt, " +
                     "comm_rate, comm_amt, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", dArgs);
+        if (n(h, "chdate") != null && !dArgs.isEmpty())
+            mig(() -> jdbc.update("UPDATE sale_d SET chdate = ? WHERE shop_no = ? AND sale_no = ?", cut(s(h, "chdate"), 8), shopNo, no));
+        // 네일 : 줄 디자이너 · 상품구분 (add_nail.sql 을 실행하기 전이면 건너뜀)
+        boolean anyDs = false;
+        for (Map<String, Object> r : ds) if (n(r, "staff_cd") != null) { anyDs = true; break; }
+        if (anyDs) {
+            List<Object[]> sArgs = new ArrayList<>();
+            for (Map<String, Object> r : ds)
+                if (n(r, "staff_cd") != null) sArgs.add(new Object[]{cut(s(r, "staff_cd"), 5), shopNo, no, d(r, "seq").intValue()});
+            nail(() -> jdbc.batchUpdate("UPDATE sale_d SET staff_cd = ? WHERE shop_no = ? AND sale_no = ? AND seq = ?", sArgs));
+            // 미용 · 네일 지명 (add_hair.sql 전이면 건너뜀)
+            List<Object[]> nArgs = new ArrayList<>();
+            for (Map<String, Object> r : ds)
+                if ("Y".equals(n(r, "nom_yn"))) nArgs.add(new Object[]{shopNo, no, d(r, "seq").intValue()});
+            if (!nArgs.isEmpty())
+                nail(() -> jdbc.batchUpdate("UPDATE sale_d SET nom_yn = 'Y' WHERE shop_no = ? AND sale_no = ? AND seq = ?", nArgs));
+        }
+        nail(() -> jdbc.update("UPDATE sale_d d JOIN m_item i ON i.shop_no = d.shop_no AND i.item_cd = d.item_cd " +
+                "SET d.item_kind = i.item_kind WHERE d.shop_no = ? AND d.sale_no = ? AND i.item_kind <> 'P'", shopNo, no));
         List<Object[]> pArgs = new ArrayList<>();
         for (Map<String, Object> r : ps)
             pArgs.add(new Object[]{shopNo, no, d(r, "seq").intValue(), n(r, "pay_type"), d(r, "amt"), PosJson.str(r)});
@@ -220,8 +326,10 @@ public class pos_api_Controller {
             "tb_item", "tb_fav_grp", "tb_set_h",
             // 의류 (POS v1.2)
             "tb_style", "tb_color", "tb_size_grp", "tb_stock", "tb_rebate_rule", "tb_markdown",
+            // 네일 (POS v1.4)
+            "tb_nail_menu",
             // 복구용 (매장 설정 · 직원 · 세트 구성 · 회원권 · 피부관리 · 단체 팀 · 일마감)
-            "tb_set_d", "tb_grade", "tb_point_excl", "tb_mem_pass", "tb_skin_menu", "tb_skin_room", "tb_skin_staff", "tb_skin_book",
+            "tb_set_d", "tb_grade", "tb_point_excl", "tb_mem_pass", "tb_skin_menu", "tb_skin_room", "tb_skin_staff", "tb_skin_book", "tb_pass_kind", "tb_pass_use",
             "tb_user", "tb_config", "tb_shop", "tb_pos", "tb_brand", "tb_brand_rule", "tb_comm_rule", "tb_taxfree_rate", "tb_team",
             "tb_day_close"));
 
@@ -239,6 +347,7 @@ public class pos_api_Controller {
             r.put("shop_no", shop.no);
             up.add(new Object[]{shop.no, tbl, key, PosJson.str(r)});
             mirror(shop.no, tbl, r);
+            com.sens.lush.util.PosStat.mirror(jdbc, shop.no, tbl, r);
         }
         if (!up.isEmpty())
             jdbc.batchUpdate("INSERT INTO sync_row (shop_no, tbl, row_key, data, del_yn, upd_dt) VALUES (?, ?, ?, ?, 'N', NOW()) " +
@@ -247,6 +356,7 @@ public class pos_api_Controller {
         for (Object o : list(in, "del")) {
             del.add(new Object[]{shop.no, tbl, String.valueOf(o)});
             mirrorDel(shop.no, tbl, String.valueOf(o));
+            com.sens.lush.util.PosStat.mirrorDel(jdbc, shop.no, tbl, String.valueOf(o));
         }
         if (!del.isEmpty())
             jdbc.batchUpdate("UPDATE sync_row SET del_yn = 'Y', upd_dt = NOW() WHERE shop_no = ? AND tbl = ? AND row_key = ?", del);
@@ -254,7 +364,88 @@ public class pos_api_Controller {
         return PosJson.map("ok", 1, "cnt", up.size() + del.size());
     }
 
-    /** 매장 상품 · 즐겨찾기 · 세트 → 휴대폰 검색용 표 (m_item · m_fav · m_set) */
+    // ------------------------------------------------------------ /api/grp_items
+    // 그룹 대표 매장 제품 공유 : 그룹 아이디 (st_user.kind = 'G') 에 대표 매장 (rep_shop_no) 을 정하면
+    //   그룹의 다른 매장은 대표 매장이 보낸 tb_item (sync_row) 을 받아 감.  지운 · 판매중지 제품은 퍼뜨리지 않음
+    //   {"since_dt":"…","since_key":"…","brand_ts":"…"} → role N 그룹 아님 / R 대표 / M 일반 (items · brands · next_dt · next_key · more · brand_ts)
+    static String fld(Object o) {
+        String v = o == null ? "" : String.valueOf(o);
+        if ("null".equals(v)) v = "";
+        return v.replace(RS, ' ').replace(US, ' ').replace('\r', ' ').replace('\n', ' ');
+    }
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> grpItems(Shop shop, Map<String, Object> in) {
+        List<Map<String, Object>> g;
+        try {
+            g = jdbc.queryForList("SELECT u.user_id, u.rep_shop_no FROM st_user u JOIN st_user_shop s ON s.user_id = u.user_id " +
+                    "WHERE u.kind = 'G' AND u.use_yn = 'Y' AND IFNULL(u.rep_shop_no, '') <> '' AND s.shop_no = ? ORDER BY u.user_id", shop.no);
+        } catch (org.springframework.dao.DataAccessException e) {
+            return PosJson.map("ok", 1, "role", "N");      // add_grp_item.sql 전
+        }
+        if (g.isEmpty()) return PosJson.map("ok", 1, "role", "N");
+        String grp = String.valueOf(g.get(0).get("user_id")), rep = String.valueOf(g.get(0).get("rep_shop_no"));
+        if (rep.equals(shop.no)) return PosJson.map("ok", 1, "role", "R", "grp", grp, "rep", rep);
+        String now = jdbc.queryForObject("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')", String.class);
+        String sinceDt = s(in, "since_dt"), sinceKey = s(in, "since_key"), brandTs = s(in, "brand_ts");
+        if (!sinceDt.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) { sinceDt = "1970-01-01 00:00:00"; sinceKey = ""; }
+        if (!brandTs.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) brandTs = "1970-01-01 00:00:00";
+        // 브랜드 (바뀐 것)
+        StringBuilder bs = new StringBuilder();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT data FROM sync_row WHERE shop_no = ? AND tbl = 'tb_brand' AND del_yn = 'N' AND upd_dt >= ?", rep, brandTs)) {
+            Map<String, Object> d = PosJson.obj(String.valueOf(r.get("data")));
+            if (bs.length() > 0) bs.append(RS);
+            bs.append(fld(d.get("brand_cd"))).append(US).append(fld(d.get("brand_nm")));
+        }
+        // 제품 (바뀐 순서, 1000 개씩)
+        final int LIM = 1000;
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT row_key, data, DATE_FORMAT(upd_dt, '%Y-%m-%d %H:%i:%s') AS ud FROM sync_row " +
+                "WHERE shop_no = ? AND tbl = 'tb_item' AND del_yn = 'N' AND (upd_dt > ? OR (upd_dt = ? AND row_key > ?)) " +
+                "ORDER BY upd_dt, row_key LIMIT " + LIM, rep, sinceDt, sinceDt, sinceKey);
+        StringBuilder is = new StringBuilder();
+        String nextDt = s(in, "since_dt"), nextKey = s(in, "since_key");
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> d = PosJson.obj(String.valueOf(r.get("data")));
+            if (is.length() > 0) is.append(RS);
+            String[] cols = {"item_cd", "item_nm", "item_cn", "brand_cd", "group_nm", "maker_nm", "price", "list_price", "cost", "sale_yn",
+                    "refund_yn", "no_comm_yn", "disc_yn", "pt_earn_yn", "pt_use_yn", "pt_add_rate", "item_kind"};
+            for (int i = 0; i < cols.length; i++) {
+                if (i > 0) is.append(US);
+                is.append(fld(d.get(cols[i])));
+            }
+            nextDt = String.valueOf(r.get("ud"));
+            nextKey = String.valueOf(r.get("row_key"));
+        }
+        return PosJson.map("ok", 1, "role", "M", "grp", grp, "rep", rep, "items", is.toString(), "brands", bs.toString(),
+                "cnt", rows.size(), "next_dt", nextDt, "next_key", nextKey, "more", rows.size() >= LIM ? 1 : 0, "brand_ts", now);
+    }
+
+    // ------------------------------------------------------------ /api/resync_begin · resync_end
+    // POS [다시 보내기 → 모든 표] : begin 이 서버 시각을 주고, POS 가 표 하나를 처음부터 끝까지 다시 보낸 뒤 end 를 부르면
+    // 그 시각 전에 받은 줄 (= 이번에 다시 오지 않은 줄 = 매장에서 이미 지워진 줄) 을 지움 표시 (sync_row.del_yn = 'Y') + 펼친 표에서 지움
+    Map<String, Object> resyncBegin() {
+        String since = jdbc.queryForObject("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')", String.class);
+        return PosJson.map("ok", 1, "since", since);
+    }
+
+    Map<String, Object> resyncEnd(Shop shop, Map<String, Object> in) {
+        String tbl = s(in, "tbl"), since = s(in, "since");
+        if (!TABLES.contains(tbl)) return PosJson.map("ok", 0, "err", "받지 않는 테이블 : " + tbl);
+        if (!since.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) return PosJson.map("ok", 0, "err", "시각 형식 오류 : " + since);
+        List<String> keys = jdbc.queryForList("SELECT row_key FROM sync_row WHERE shop_no = ? AND tbl = ? AND del_yn = 'N' AND upd_dt < ?",
+                String.class, shop.no, tbl, since);
+        List<Object[]> del = new ArrayList<>();
+        for (String k : keys) {
+            del.add(new Object[]{shop.no, tbl, k});
+            mirrorDel(shop.no, tbl, k);
+            com.sens.lush.util.PosStat.mirrorDel(jdbc, shop.no, tbl, k);
+        }
+        if (!del.isEmpty())
+            jdbc.batchUpdate("UPDATE sync_row SET del_yn = 'Y', upd_dt = NOW() WHERE shop_no = ? AND tbl = ? AND row_key = ?", del);
+        return PosJson.map("ok", 1, "cnt", del.size());
+    }
+
+    /** 매장 상품 · 즐겨찾기 · 세트 · 세트 구성 → 휴대폰 검색용 표 (m_item · m_fav · m_set · m_set_d) */
     void mirror(String shop, String tbl, Map<String, Object> r) {
         switch (tbl) {
             case "tb_item":
@@ -266,6 +457,32 @@ public class pos_api_Controller {
                         def(n(r, "sale_yn"), "Y"), n(r, "fav_cd"), d(r, "fav_sort").intValue());
                 apparel(() -> jdbc.update("UPDATE m_item SET style_cd = ?, color_cd = ?, size_cd = ?, brand_cd = ? WHERE shop_no = ? AND item_cd = ?",
                         n(r, "style_cd"), n(r, "color_cd"), n(r, "size_cd"), n(r, "brand_cd"), shop, s(r, "item_cd")));
+                if (n(r, "item_kind") != null)
+                    nail(() -> jdbc.update("UPDATE m_item SET item_kind = ? WHERE shop_no = ? AND item_cd = ?",
+                            cut(s(r, "item_kind"), 1), shop, s(r, "item_cd")));
+                break;
+            case "tb_member": {
+                // 휴대폰 사진 올릴 때 손님 찾기용 (이름 · 휴대폰 뒷 4자리만)
+                String hp = nz(s(r, "hp")).replaceAll("[^0-9]", "");
+                final String hp4 = hp.length() >= 4 ? hp.substring(hp.length() - 4) : hp;
+                nail(() -> jdbc.update("INSERT INTO m_member (shop_no, mem_no, mem_nm, hp4, dormant_yn, upd_dt) VALUES (?,?,?,?,?,NOW()) " +
+                        "ON DUPLICATE KEY UPDATE mem_nm = VALUES(mem_nm), hp4 = VALUES(hp4), dormant_yn = VALUES(dormant_yn), upd_dt = NOW()",
+                        shop, s(r, "mem_no"), cut(s(r, "mem_nm"), 40), hp4, def(n(r, "dormant_yn"), "N")));
+                break;
+            }
+            case "tb_nail_menu":
+                nail(() -> jdbc.update("INSERT INTO m_nail_menu (shop_no, item_cd, cat, minutes, inc_amt, sort_no) VALUES (?,?,?,?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE cat = VALUES(cat), minutes = VALUES(minutes), inc_amt = VALUES(inc_amt), sort_no = VALUES(sort_no)",
+                        shop, s(r, "item_cd"), cut(s(r, "cat"), 10), d(r, "minutes").intValue(), d(r, "inc_amt"), d(r, "sort_no").intValue()));
+                nail(() -> jdbc.update("UPDATE m_nail_menu SET price1 = ?, price2 = ? WHERE shop_no = ? AND item_cd = ?",
+                        dn(r, "price1"), dn(r, "price2"), shop, s(r, "item_cd")));
+                break;
+            case "tb_skin_staff":
+                nail(() -> jdbc.update("INSERT INTO m_nail_staff (shop_no, staff_cd, staff_nm, svc_rate, prod_rate, use_yn) VALUES (?,?,?,?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE staff_nm = VALUES(staff_nm), svc_rate = VALUES(svc_rate), prod_rate = VALUES(prod_rate), use_yn = VALUES(use_yn)",
+                        shop, s(r, "staff_cd"), cut(s(r, "staff_nm"), 20), d(r, "svc_rate"), d(r, "prod_rate"), def(n(r, "use_yn"), "Y")));
+                nail(() -> jdbc.update("UPDATE m_nail_staff SET grade = ?, nom_rate = ?, base_pay = ? WHERE shop_no = ? AND staff_cd = ?",
+                        cut(n(r, "grade"), 1), dn(r, "nom_rate"), d(r, "base_pay"), shop, s(r, "staff_cd")));
                 break;
             case "tb_style":
                 apparel(() -> jdbc.update("INSERT INTO m_style (shop_no, style_cd, style_nm, brand_cd, season, cat_nm, size_grp, tag_price, price, sale_yn, upd_dt) " +
@@ -308,6 +525,12 @@ public class pos_api_Controller {
                         "ON DUPLICATE KEY UPDATE fav_nm = VALUES(fav_nm), sort_no = VALUES(sort_no), use_yn = VALUES(use_yn)",
                         shop, s(r, "fav_cd"), cut(s(r, "fav_nm"), 20), d(r, "sort_no").intValue(), def(n(r, "use_yn"), "Y"));
                 break;
+            case "tb_set_d":
+                // 세트 구성 (add_set_d.sql 전이면 건너뜀)
+                setD(() -> jdbc.update("INSERT INTO m_set_d (shop_no, set_cd, seq, item_cd, qty) VALUES (?,?,?,?,?) " +
+                        "ON DUPLICATE KEY UPDATE item_cd = VALUES(item_cd), qty = VALUES(qty)",
+                        shop, s(r, "set_cd"), d(r, "seq").intValue(), cut(s(r, "item_cd"), 20), d(r, "qty").intValue()));
+                break;
             case "tb_set_h":
                 jdbc.update("INSERT INTO m_set (shop_no, set_cd, set_nm, set_price, fr_dt, to_dt, use_yn) VALUES (?,?,?,?,?,?,?) " +
                         "ON DUPLICATE KEY UPDATE set_nm = VALUES(set_nm), set_price = VALUES(set_price), fr_dt = VALUES(fr_dt), " +
@@ -322,13 +545,28 @@ public class pos_api_Controller {
         switch (tbl) {
             case "tb_item": jdbc.update("DELETE FROM m_item WHERE shop_no = ? AND item_cd = ?", shop, key); break;
             case "tb_fav_grp": jdbc.update("DELETE FROM m_fav WHERE shop_no = ? AND fav_cd = ?", shop, key); break;
-            case "tb_set_h": jdbc.update("DELETE FROM m_set WHERE shop_no = ? AND set_cd = ?", shop, key); break;
+            case "tb_set_h":
+                jdbc.update("DELETE FROM m_set WHERE shop_no = ? AND set_cd = ?", shop, key);
+                setD(() -> jdbc.update("DELETE FROM m_set_d WHERE shop_no = ? AND set_cd = ?", shop, key));
+                break;
+            case "tb_set_d": {
+                // 키 = 세트코드|순번
+                int p = key.lastIndexOf('|');
+                if (p > 0) {
+                    String sc = key.substring(0, p), sq = key.substring(p + 1);
+                    setD(() -> jdbc.update("DELETE FROM m_set_d WHERE shop_no = ? AND set_cd = ? AND seq = ?", shop, sc, Integer.parseInt(sq.trim())));
+                }
+                break;
+            }
             case "tb_style": apparel(() -> jdbc.update("DELETE FROM m_style WHERE shop_no = ? AND style_cd = ?", shop, key)); break;
             case "tb_color": apparel(() -> jdbc.update("DELETE FROM m_color WHERE shop_no = ? AND color_cd = ?", shop, key)); break;
             case "tb_size_grp": apparel(() -> jdbc.update("DELETE FROM m_size_grp WHERE shop_no = ? AND grp_cd = ?", shop, key)); break;
             case "tb_stock": apparel(() -> jdbc.update("DELETE FROM m_stock WHERE shop_no = ? AND item_cd = ?", shop, key)); break;
             case "tb_rebate_rule": apparel(() -> jdbc.update("DELETE FROM m_rebate_rule WHERE shop_no = ? AND rule_id = ?", shop, key)); break;
             case "tb_markdown": apparel(() -> jdbc.update("DELETE FROM m_markdown WHERE shop_no = ? AND md_id = ?", shop, key)); break;
+            case "tb_member": nail(() -> jdbc.update("DELETE FROM m_member WHERE shop_no = ? AND mem_no = ?", shop, key)); break;
+            case "tb_nail_menu": nail(() -> jdbc.update("DELETE FROM m_nail_menu WHERE shop_no = ? AND item_cd = ?", shop, key)); break;
+            case "tb_skin_staff": nail(() -> jdbc.update("DELETE FROM m_nail_staff WHERE shop_no = ? AND staff_cd = ?", shop, key)); break;
             default:
         }
     }
@@ -342,6 +580,58 @@ public class pos_api_Controller {
             if (!apparelWarned) {
                 apparelWarned = true;
                 log.warn("의류 자료 반영 건너뜀 (sql/add_apparel.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
+    /** 영업일자 등 (add_vendor_pack.sql) : 아직 실행하지 않았으면 건너뛰고 한 번만 알림 */
+    static volatile boolean migWarned = false;
+    /** 세트 구성 (m_set_d) : add_set_d.sql 을 아직 실행하지 않았으면 건너뛰고 한 번만 알림 */
+    static volatile boolean setDWarned = false;
+    void setD(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!setDWarned) {
+                setDWarned = true;
+                log.warn("세트 구성 반영 건너뜀 (sql/add_set_d.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        } catch (NumberFormatException ignore) { }
+    }
+
+    /** 현금 · 카드 금액 : add_cashcard.sql 을 아직 실행하지 않았으면 건너뛰고 한 번만 알림 */
+    static volatile boolean cashCardWarned = false;
+    void cashCard(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!cashCardWarned) {
+                cashCardWarned = true;
+                log.warn("현금 · 카드 금액 반영 건너뜀 (sql/add_cashcard.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
+    void mig(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!migWarned) {
+                migWarned = true;
+                log.warn("영업일자 반영 건너뜀 (sql/add_vendor_pack.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
+    /** 네일 표 반영 : add_nail.sql 을 아직 실행하지 않았으면 건너뛰고 한 번만 알림 */
+    static volatile boolean nailWarned = false;
+    void nail(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!nailWarned) {
+                nailWarned = true;
+                log.warn("네일 자료 반영 건너뜀 (sql/add_nail.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
             }
         }
     }

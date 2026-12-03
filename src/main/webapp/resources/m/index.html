@@ -76,6 +76,7 @@
   <div class="hrow">
     <div class="brand" id="brand">모바일 장바구니</div>
     <span class="badge" id="badge">새 장바구니</span>
+    <a class="hbtn" id="goPhoto" href="photo" style="text-decoration:none;display:none">사진</a>
     <a class="hbtn" id="goStock" href="stock" style="text-decoration:none">재고조사</a>
     <button class="hbtn" id="btnNew">새로</button>
   </div>
@@ -381,12 +382,14 @@
 
   // 재고조사 화면 주소 (…/m/stock)
   $("goStock").href = location.pathname.replace(/\/m(\/.*)?$/, "/m/") + "stock";
+  $("goPhoto").href = location.pathname.replace(/\/m(\/.*)?$/, "/m/") + "photo";
 
   // ---------------------------------------------------------- 시작
   restore(); sum();
   if (!MP.has()) MP.show();
   else api("hello").then(function (h) {
     if (h.store) $("brand").textContent = h.store + " · 모바일";
+    if (h.nail) $("goPhoto").style.display = "";   // 네일 매장 : 디자인 사진 찍어 올리기
     if (!h.items) toast("상품이 아직 서버에 없습니다. 매장 PC 의 전송 프로그램을 확인하세요.");
     loadFav();
   }).catch(function () {});

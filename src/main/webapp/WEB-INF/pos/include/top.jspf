@@ -42,10 +42,13 @@
     <li class="nav-item"><a class="nav-link${menu == 'shops' ? ' active' : ''}" href="${ctx}/admin/shops">매장 관리</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'report' ? ' active' : ''}" href="${ctx}/admin/report">매출 보고서</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'apparel' ? ' active' : ''}" href="${ctx}/admin/apparel">의류</a></li>
+    <li class="nav-item"><a class="nav-link${menu == 'nail' ? ' active' : ''}" href="${ctx}/admin/nail">네일 · 미용</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'data' ? ' active' : ''}" href="${ctx}/admin/data">매장 자료</a></li>
+    <li class="nav-item"><a class="nav-link${menu == 'stat' ? ' active' : ''}" href="${ctx}/admin/stat">본사 통계</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'items' ? ' active' : ''}" href="${ctx}/admin/items">신제품</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'notices' ? ' active' : ''}" href="${ctx}/admin/notices">공지사항</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'config' ? ' active' : ''}" href="${ctx}/admin/config">프로그램 버전</a></li>
+    <li class="nav-item"><a class="nav-link${menu == 'dbsize' ? ' active' : ''}" href="${ctx}/admin/dbsize">DB 크기</a></li>
   </ul>
   <a class="nav-link text-white-50" href="${ctx}/admin/logout">로그아웃 (${fn:escapeXml(sessionScope.posAdmin)})</a>
 </nav>

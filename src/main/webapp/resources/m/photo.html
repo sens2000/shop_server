@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#BE185D">
+<meta name="mobile-web-app-capable" content="yes">
+<title>네일 디자인 사진</title>
+<style>
+  :root { --main:#BE185D; --dark:#9D174D; --ink:#1B2230; --mut:#5A6474; --line:#F1D5E2; --bg:#FDF4F8; --red:#B91C1C; --ok:#15803D; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--ink);
+    font-family:-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-size:15px; }
+  button { font:inherit; border:0; border-radius:10px; cursor:pointer; }
+  input, select { font:inherit; }
+  header { position:sticky; top:0; z-index:5; background:var(--main); color:#fff; padding:10px 12px; }
+  .hrow { display:flex; align-items:center; gap:8px; }
+  .brand { font-weight:800; font-size:17px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hbtn { background:rgba(255,255,255,.2); color:#fff; padding:6px 10px; font-size:13px; text-decoration:none; border-radius:10px; }
+  .box { padding:12px; }
+  .lbl { font-size:12px; color:var(--mut); margin:14px 2px 6px; font-weight:700; }
+  .find { display:flex; gap:6px; }
+  .find input { flex:1; min-width:0; border:2px solid var(--main); border-radius:10px; padding:11px; font-size:17px; background:#fff; }
+  .find button { background:var(--ink); color:#fff; padding:0 16px; }
+  .mem { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin-top:6px; }
+  .mem b { flex:1; font-size:16px; }
+  .mem small { color:var(--mut); }
+  .mem.sel { border:2px solid var(--main); background:#FFF1F7; }
+  .mem button { background:#F3E8EE; color:var(--dark); padding:7px 12px; font-size:13px; }
+  select.staff { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px; font-size:16px; background:#fff; }
+  .shoot { display:flex; gap:8px; margin-top:14px; }
+  .shoot label { flex:1; text-align:center; padding:18px 8px; border-radius:14px; font-size:17px; font-weight:800; cursor:pointer; }
+  .shoot .cam { background:var(--main); color:#fff; }
+  .shoot .alb { background:#fff; color:var(--dark); border:2px solid var(--main); }
+  .shoot input { display:none; }
+  .shoot.off label { opacity:.4; pointer-events:none; }
+  .thumbs { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-top:10px; }
+  .thumbs div { position:relative; aspect-ratio:1; border-radius:10px; overflow:hidden; background:#eee; }
+  .thumbs img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumbs .x { position:absolute; top:4px; right:4px; width:26px; height:26px; border-radius:13px; background:rgba(0,0,0,.6); color:#fff; font-size:15px; line-height:26px; text-align:center; padding:0; }
+  .thumbs .st { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.55); color:#fff; font-size:12px; text-align:center; padding:3px; }
+  textarea { width:100%; border:1px solid var(--line); border-radius:10px; padding:10px; font-size:15px; min-height:62px; resize:vertical; margin-top:8px; }
+  .send { width:100%; margin-top:10px; padding:16px; background:var(--ink); color:#fff; font-size:18px; font-weight:800; border-radius:14px; }
+  .send:disabled { opacity:.4; }
+  .hist { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .hist a { display:block; position:relative; aspect-ratio:1; border-radius:10px; overflow:hidden; background:#eee; }
+  .hist img { width:100%; height:100%; object-fit:cover; display:block; }
+  .hist span { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.55); color:#fff; font-size:11px; padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .empty { text-align:center; color:var(--mut); padding:18px 0; font-size:14px; line-height:1.6; }
+  .toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:999px; z-index:30; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:92%; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <div class="brand" id="brand">네일 디자인 사진</div>
+    <a class="hbtn" id="goCart" href="./">장바구니</a>
+  </div>
+</header>
+
+<div class="box">
+  <div class="lbl">1. 손님</div>
+  <div class="find">
+    <input id="q" type="search" inputmode="search" placeholder="휴대폰 뒷 4자리 · 이름" autocomplete="off" enterkeyhint="search">
+    <button id="btnFind">찾기</button>
+  </div>
+  <div id="mems"></div>
+
+  <div class="lbl">2. 디자이너</div>
+  <select class="staff" id="staff"><option value="">(디자이너 없음)</option></select>
+
+  <div class="lbl">3. 사진</div>
+  <div class="shoot off" id="shoot">
+    <label class="cam">&#128247; 찍기<input id="fCam" type="file" accept="image/*" capture="environment"></label>
+    <label class="alb">앨범에서<input id="fAlb" type="file" accept="image/*" multiple></label>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+  <textarea id="memo" maxlength="200" placeholder="메모 (컬러 번호 · 디자인 · 길이 등)  예: 시럽 핑크 #23, 프렌치 1mm"></textarea>
+  <button class="send" id="btnSend" disabled>올리기</button>
+
+  <div class="lbl" id="histLbl" style="display:none">이 손님이 올린 사진 (POS 이력 화면에서 받아 봄)</div>
+  <div class="hist" id="hist"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  function toast(msg) { var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("show"); }, 2200); }
+  var base = location.pathname.replace(/\/m(\/.*)?$/, "/m/");
+  $("goCart").href = base;
+
+  // ---------------------------------------------------------- 휴대폰 연결 (장바구니 · 재고조사와 같은 기기 키)
+  var MP = {
+    get: function (k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+    set: function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} },
+    base: function () { return location.pathname.replace(/\/m(\/.*)?$/, "/m/"); },
+    has: function () { return !!MP.get("m_t") || (!!MP.get("mc_s") && !!MP.get("mc_k")); },
+    auth: function (body) {
+      var t = MP.get("m_t");
+      if (t) body.set("t", t); else { body.set("s", MP.get("mc_s")); body.set("k", MP.get("mc_k")); }
+    },
+    lost: function () { MP.set("m_t", null); MP.set("mc_s", null); MP.set("mc_k", null); MP.show(); },
+    show: function () {
+      if (document.getElementById("mpair")) return;
+      var d = document.createElement("div");
+      d.id = "mpair";
+      d.style.cssText = "position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;font-size:16px;line-height:1.6";
+      d.innerHTML = "<div style='font-size:42px'>&#128241;</div><b style='font-size:19px'>휴대폰을 매장에 연결</b>" +
+        "<div style='color:#5A6474;font-size:14px;margin:6px 0 16px'>POS 에서 <b>[휴대폰 연결]</b> 을 누르면 나오는<br>숫자 6자리를 넣으세요 (5분 안에)</div>" +
+        "<input id='mpCode' inputmode='numeric' pattern='[0-9]*' maxlength='6' autocomplete='one-time-code' placeholder='000000' " +
+        "style='width:210px;text-align:center;font-size:34px;font-weight:800;letter-spacing:8px;border:2px solid #1D4ED8;border-radius:12px;padding:8px'>" +
+        "<input id='mpNm' maxlength='30' placeholder='이름 (예: 김민지)' style='width:210px;margin-top:10px;text-align:center;font-size:16px;border:1px solid #CBD5E1;border-radius:10px;padding:9px'>" +
+        "<button id='mpGo' style='width:210px;margin-top:12px;padding:13px;border:0;border-radius:12px;background:#1D4ED8;color:#fff;font-size:17px;font-weight:700'>연결</button>" +
+        "<div id='mpMsg' style='color:#B91C1C;font-size:14px;min-height:22px;margin-top:10px'></div>";
+      document.body.appendChild(d);
+      var code = document.getElementById("mpCode"), nm = document.getElementById("mpNm"), msg = document.getElementById("mpMsg");
+      nm.value = MP.get("mc_staff") || MP.get("mstk_staff");
+      code.focus();
+      code.oninput = function () { code.value = code.value.replace(/[^0-9]/g, "").slice(0, 6); if (code.value.length === 6 && nm.value.trim()) go(); };
+      var busy = false;
+      function go() {
+        if (busy) return;
+        if (code.value.length !== 6) { msg.textContent = "숫자 6자리를 넣으세요"; return; }
+        if (!nm.value.trim()) { msg.textContent = "이름을 넣으세요 (누가 쓰는 휴대폰인지 POS 에 보입니다)"; nm.focus(); return; }
+        busy = true; msg.textContent = "연결 중…";
+        var b = new URLSearchParams(); b.set("code", code.value); b.set("nm", nm.value.trim());
+        fetch(MP.base() + "pair", { method: "POST", body: b }).then(function (r) { return r.json(); }).then(function (j) {
+          busy = false;
+          if (j.err) { msg.textContent = j.err; code.value = ""; code.focus(); return; }
+          MP.set("m_t", j.t); MP.set("mc_s", null); MP.set("mc_k", null);
+          MP.set("mc_staff", nm.value.trim()); MP.set("mstk_staff", nm.value.trim());
+          location.reload();
+        }).catch(function () { busy = false; msg.textContent = "서버에 연결할 수 없습니다. 인터넷을 확인하세요."; });
+      }
+      document.getElementById("mpGo").onclick = go;
+      nm.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      code.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    }
+  };
+
+  function papi(path, data) {
+    var body = new URLSearchParams(data || {});
+    body.set("t", MP.get("m_t"));
+    return fetch(base + "papi/" + path, { method: "POST", body: body }).then(function (r) {
+      if (r.status === 401) { MP.lost(); throw new Error("KEY"); }
+      return r.json();
+    }).then(function (j) { if (j && j.err) throw new Error(j.err); return j; });
+  }
+  function fail(e) { if (e && e.message !== "KEY") toast(e.message || "오류"); }
+
+  // ---------------------------------------------------------- 손님
+  var MEM = null;   // {no, nm, hp}
+  function find() {
+    var q = $("q").value.trim();
+    if (q.length < 2) { toast("휴대폰 뒷 4자리나 이름 (2글자 이상)"); return; }
+    papi("mem_find", { q: q }).then(function (j) {
+      if (!j.rows.length) { $("mems").innerHTML = "<div class='empty'>손님이 없습니다.<br>POS 에서 새 회원이면 전송 프로그램이 보낸 뒤 (몇 분) 찾을 수 있습니다.</div>"; return; }
+      if (j.rows.length === 1) { pick(j.rows[0]); return; }
+      $("mems").innerHTML = j.rows.map(function (m, i) {
+        return "<div class='mem'><b>" + esc(m.nm) + "</b><small>" + (m.hp ? "···" + esc(m.hp) : "") + "</small><button data-i='" + i + "'>고르기</button></div>";
+      }).join("");
+      Array.prototype.forEach.call($("mems").querySelectorAll("button"), function (b) {
+        b.onclick = function () { pick(j.rows[+b.getAttribute("data-i")]); };
+      });
+    }).catch(fail);
+  }
+  function pick(m) {
+    MEM = m;
+    $("mems").innerHTML = "<div class='mem sel'><b>" + esc(m.nm) + "</b><small>" + (m.hp ? "···" + esc(m.hp) : "") + "</small><button id='btnChg'>바꾸기</button></div>";
+    $("btnChg").onclick = function () { MEM = null; $("mems").innerHTML = ""; $("q").value = ""; $("q").focus(); state(); hist(); };
+    state(); hist();
+  }
+  $("btnFind").onclick = find;
+  $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); find(); } });
+
+  // ---------------------------------------------------------- 디자이너 (기억)
+  function loadStaff() {
+    papi("staff").then(function (j) {
+      var last = MP.get("nail_staff");
+      $("staff").innerHTML = "<option value=''>(디자이너 없음)</option>" + j.rows.map(function (s) {
+        return "<option value='" + esc(s.cd) + "'" + (s.cd === last ? " selected" : "") + ">" + esc(s.nm) + "</option>";
+      }).join("");
+    }).catch(fail);
+  }
+  $("staff").onchange = function () { MP.set("nail_staff", this.value); };
+
+  // ---------------------------------------------------------- 사진 : 긴 변 1600px JPEG 로 줄여서 올림
+  var PICS = [];   // {data, st}
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 1600, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement("canvas");
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        var d = c.toDataURL("image/jpeg", 0.82);
+        if (d.length > 1500000) d = c.toDataURL("image/jpeg", 0.65);   // 서버 폼 크기 (2MB) 안으로
+        ok(d);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error("사진을 열 수 없습니다")); };
+      img.src = url;
+    });
+  }
+  function addFiles(list) {
+    var fs = Array.prototype.slice.call(list || []);
+    if (!fs.length) return;
+    if (PICS.length + fs.length > 9) { toast("한 번에 9장까지 올릴 수 있습니다"); fs = fs.slice(0, 9 - PICS.length); }
+    fs.reduce(function (p, f) {
+      return p.then(function () { return shrink(f).then(function (d) { PICS.push({ data: d, st: "" }); draw(); }); });
+    }, Promise.resolve()).catch(fail);
+  }
+  $("fCam").onchange = function () { addFiles(this.files); this.value = ""; };
+  $("fAlb").onchange = function () { addFiles(this.files); this.value = ""; };
+  function draw() {
+    $("thumbs").innerHTML = PICS.map(function (p, i) {
+      return "<div><img src='" + p.data + "'>" + (p.st ? "<span class='st'>" + esc(p.st) + "</span>" : "<button class='x' data-i='" + i + "'>×</button>") + "</div>";
+    }).join("");
+    Array.prototype.forEach.call($("thumbs").querySelectorAll(".x"), function (b) {
+      b.onclick = function () { PICS.splice(+b.getAttribute("data-i"), 1); draw(); };
+    });
+    state();
+  }
+  function state() {
+    $("shoot").classList.toggle("off", !MEM);
+    $("btnSend").disabled = !MEM || !PICS.some(function (p) { return p.st !== "완료"; });
+    $("btnSend").textContent = PICS.length ? "올리기 (" + PICS.length + "장)" : "올리기";
+  }
+
+  var sending = false;
+  $("btnSend").onclick = function () {
+    if (sending || !MEM) return;
+    sending = true; $("btnSend").disabled = true;
+    var memo = $("memo").value.trim(), staff = $("staff").value, ok = 0;
+    PICS.reduce(function (p, pic) {
+      return p.then(function () {
+        if (pic.st === "완료") return;
+        pic.st = "올리는 중…"; draw();
+        return papi("up", { mem: MEM.no, staff: staff, memo: memo, img: pic.data })
+          .then(function () { pic.st = "완료"; ok++; draw(); })
+          .catch(function (e) { pic.st = "실패"; draw(); fail(e); });
+      });
+    }, Promise.resolve()).then(function () {
+      sending = false;
+      if (ok) {
+        toast(ok + "장 올렸습니다. POS 시술 이력에서 [휴대폰 사진 받기]");
+        PICS = PICS.filter(function (p) { return p.st !== "완료"; });
+        if (!PICS.length) $("memo").value = "";
+        draw(); hist();
+      } else state();
+    });
+  };
+
+  // ---------------------------------------------------------- 이 손님 사진
+  function hist() {
+    if (!MEM) { $("hist").innerHTML = ""; $("histLbl").style.display = "none"; return; }
+    papi("list", { mem: MEM.no }).then(function (j) {
+      $("histLbl").style.display = "";
+      if (!j.rows.length) { $("hist").innerHTML = "<div class='empty' style='grid-column:1/-1'>아직 올린 사진이 없습니다</div>"; return; }
+      var t = encodeURIComponent(MP.get("m_t"));
+      $("hist").innerHTML = j.rows.map(function (r) {
+        var src = base + "photo_img?t=" + t + "&id=" + r.id;
+        return "<a href='" + src + "' target='_blank'><img loading='lazy' src='" + src + "'><span>" + esc(r.dt) + (r.memo ? " · " + esc(r.memo) : "") + "</span></a>";
+      }).join("");
+    }).catch(fail);
+  }
+
+  // ---------------------------------------------------------- 시작
+  if (!MP.get("m_t")) MP.show();
+  else { loadStaff(); $("q").focus(); }
+  state();
+})();
+</script>
+</body>
+</html>

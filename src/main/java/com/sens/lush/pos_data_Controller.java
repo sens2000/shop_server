@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class pos_data_Controller {
 
-    static final String[][] TBL = {{"tb_item", "제품"}, {"tb_fav_grp", "즐겨찾기"}, {"tb_set_h", "세트"},
+    static final String[][] TBL = {{"tb_item", "제품"}, {"tb_fav_grp", "즐겨찾기"}, {"tb_set_h", "세트"}, {"tb_set_d", "세트 구성"},
             {"tb_vendor", "매입처"}, {"tb_agency", "여행사"}, {"tb_guide", "가이드"}, {"tb_land", "랜드사"},
             {"tb_member", "회원"}, {"tb_point_hist", "포인트 이력"}, {"tb_in_h", "입고"}, {"tb_in_d", "입고 상세"}, {"tb_vendor_pay", "미지급 지급"},
             {"tb_card_appr", "카드승인"}, {"tb_cash_rcpt", "현금영수증"}};
