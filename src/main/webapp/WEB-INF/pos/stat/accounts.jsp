@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <div class="row r21">
   <section class="panel"><div class="hd"><h2>아이디 목록</h2><button type="button" class="btn dark sm" id="b_new">+ 새 아이디</button></div>
     <div class="chips" id="kf"></div><div id="list"></div></section>
@@ -44,7 +44,7 @@
   }
   function nm(no) { var s = all.filter(function (x) { return x.no === no; })[0]; return s ? s.nm : no; }
   function shopsUi() {
-    St.$("a_shop").innerHTML = all.map(function (s) { return '<option value="' + St.esc(s.no) + '">' + St.esc(s.no + " " + s.nm) + "</option>"; }).join("");
+    St.$("a_shop").innerHTML = '<option value="">— 매장을 고르세요 —</option>' + all.map(function (s) { return '<option value="' + St.esc(s.no) + '">' + St.esc(s.no + " " + s.nm) + "</option>"; }).join("");
     St.$("s_list").innerHTML = all.map(function (s) { return '<label class="chk" data-t="' + St.esc((s.no + " " + s.nm).toLowerCase()) + '"><input type="checkbox" value="' + St.esc(s.no) + '"> ' + St.esc(s.no + " " + s.nm) + "</label>"; }).join("");
   }
   St.$("s_find").oninput = function () { var q = this.value.toLowerCase(); St.$("s_list").querySelectorAll("label").forEach(function (l) { l.style.display = l.getAttribute("data-t").indexOf(q) >= 0 ? "" : "none"; }); };
@@ -62,7 +62,8 @@
     document.querySelectorAll('input[name="kind"]').forEach(function (r) { r.checked = r.value === (u ? u.kind : "S"); });
     St.$("a_id").value = u ? u.id : ""; St.$("a_id").readOnly = !!u;
     St.$("a_nm").value = u ? u.nm : ""; St.$("a_pw").value = "";
-    if (u && u.shop) St.$("a_shop").value = u.shop;
+    // 매장 아이디일 때만 그 매장, 그 밖 (새 아이디 · 그룹 · 본사) 은 비워서 꼭 고르게
+    St.$("a_shop").value = (u && u.kind === "S" && u.shop) ? u.shop : "";
     St.$("s_list").querySelectorAll("input").forEach(function (c) { c.checked = !!u && u.shops.indexOf(c.value) >= 0; });
     repOpts(u ? (u.rep || "") : "");
     St.$("a_dl").checked = !!u && u.dl === "Y"; St.$("a_use").checked = !u || u.use_yn === "Y";
@@ -82,6 +83,8 @@
   St.$("b_new").onclick = function () { edit(null); };
   St.$("b_save").onclick = function () {
     var sh = []; St.$("s_list").querySelectorAll("input:checked").forEach(function (c) { sh.push(c.value); });
+    if (kind() === "S" && !St.$("a_shop").value) { St.toast("매장을 고르세요"); St.$("a_shop").focus(); return; }
+    if (kind() === "G" && !sh.length) { St.toast("묶을 매장을 하나 이상 고르세요"); return; }
     St.post("/stat/accounts/save", {isnew: isNew ? "Y" : "N", id: St.$("a_id").value, kind: kind(), nm: St.$("a_nm").value, shop: St.$("a_shop").value, shops: sh.join(","),
       pw: St.$("a_pw").value, dl: St.$("a_dl").checked ? "Y" : "N", use: St.$("a_use").checked ? "Y" : "N", rep: St.$("a_rep").value})
       .then(function () { St.toast("저장했습니다" + (isNew ? ". 처음 로그인하면 비밀번호를 바꾸게 됩니다." : "")); load(); }).catch(St.fail());
@@ -103,4 +106,4 @@
   shopsUi(); edit(null); load();
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

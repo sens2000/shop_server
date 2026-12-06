@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="매출 보고서"/><c:set var="menu" value="report"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <h2 class="h5 fw-bold mb-2">매출 보고서</h2>
 <ul class="nav nav-pills mb-2">
   <c:forEach var="t" items="${types}">
@@ -43,4 +43,4 @@
     if (tbl) tbl.download("csv", "매출_" + P.get("type") + "_" + P.get("from") + "_" + P.get("to") + ".csv", { bom: true });
   });
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

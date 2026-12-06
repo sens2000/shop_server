@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="매장"/><c:set var="menu" value="shops"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <c:set var="no" value="${v.shop_no}"/>
 <c:set var="csrfInput"><input type="hidden" name="csrf" value="${fn:escapeXml(sessionScope.posCsrf)}"></c:set>
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -171,4 +171,4 @@
 </div>
 </c:if>
 </div>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

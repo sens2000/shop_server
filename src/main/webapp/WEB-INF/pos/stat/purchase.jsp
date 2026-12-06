@@ -1,10 +1,10 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <div class="filters" id="filters"></div>
 <div id="out" style="display:flex;flex-direction:column;gap:14px">
   <div class="kpis" id="kpis"></div>
   <div class="row r32">
-    <section class="panel"><div class="hd"><h2>거래처별 매입 · 미지급</h2></div><div id="vend"></div><span class="note">미지급은 기간과 관계없이 지금 남은 금액 (시작 잔액 + 모든 매입 − 모든 지급) 입니다.</span></section>
+    <section class="panel"><div class="hd"><h2>거래처별 매입 · 미지급</h2></div><div id="vend"></div><span class="note">미지급은 기간과 관계없이 지금 남은 금액 (시작 잔액 + 모든 매입 − 모든 지급 − 할인) 입니다.</span></section>
     <section class="panel"><div class="hd"><h2>일별 매입</h2></div><div id="g_daily"></div></section>
   </div>
   <section class="panel"><div class="hd"><h2>최근 입고 전표</h2></div><div id="slips"></div></section>
@@ -38,4 +38,4 @@
   load();
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

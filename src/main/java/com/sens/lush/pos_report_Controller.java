@@ -57,7 +57,7 @@ public class pos_report_Controller {
             case "item":
                 sql = "SELECT d.item_cd, MAX(d.item_nm), MAX(d.brand_nm), SUM(d.qty), SUM(d.amt), SUM(d.comm_amt) FROM sale_d d " +
                       "JOIN sale_h h ON h.shop_no = d.shop_no AND h.sale_no = d.sale_no WHERE h.sale_date BETWEEN ? AND ?" + sw +
-                      " GROUP BY d.item_cd ORDER BY SUM(d.amt) DESC LIMIT 2000";
+                      " GROUP BY d.item_cd, CASE WHEN d.item_cd = '0' THEN d.item_nm ELSE '' END ORDER BY SUM(d.amt) DESC LIMIT 2000";
                 hd = new String[]{"바코드", "제품명", "브랜드", "수량", "금액", "수수료"};
                 fmt = new int[]{0, 0, 0, 1, 1, 1};
                 break;

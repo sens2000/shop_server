@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="공지사항"/><c:set var="menu" value="notices"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <div class="d-flex justify-content-between align-items-center mb-2">
   <h2 class="h5 fw-bold m-0">공지사항</h2>
   <a class="btn btn-primary btn-sm" href="${ctx}/admin/notice">+ 공지 쓰기</a>
@@ -24,4 +24,4 @@
   }));
   t.on("rowClick", function (e, row) { location.href = CTX + "/admin/notice?id=" + row.getData().notice_id; });
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

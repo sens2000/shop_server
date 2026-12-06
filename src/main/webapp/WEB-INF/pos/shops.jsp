@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="매장 관리"/><c:set var="menu" value="shops"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <div class="d-flex justify-content-between align-items-center mb-2">
   <h2 class="h5 fw-bold m-0">매장 · 사용 관리</h2>
   <div>
@@ -42,4 +42,4 @@
     if (!v) t.clearFilter(); else t.setFilter(function (d) { return (d.shop_no + " " + d.shop_nm).indexOf(v) >= 0; });
   });
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

@@ -19,6 +19,40 @@ var St = (function () {
   S.money = function (v) { return S.mobile() ? S.short(v) : S.won(v); };
 
   // ---------------------------------------------------------------- 서버
+  // 조회 중 표시 : 서버에 묻는 동안 (0.25초 넘으면) 화면 위 가운데에 '조회 중…' (저장 · 실행은 '처리 중…'), 마우스는 모래시계
+  (function () {
+    if (window.__busyPatched || !window.fetch) return;
+    window.__busyPatched = true;
+    var n = 0, t = null, el = null, of = window.fetch;
+    function show(post) {
+      if (!el) {
+        var st = document.createElement("style");
+        st.textContent = "@keyframes busyspin{to{transform:rotate(360deg)}}";
+        document.head.appendChild(st);
+        el = document.createElement("div");
+        el.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;" +
+          "padding:9px 20px;border-radius:22px;font-size:14px;font-weight:600;box-shadow:0 6px 16px rgba(0,0,0,.25);display:none;align-items:center;gap:10px";
+        el.innerHTML = '<span style="width:15px;height:15px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;' +
+          'display:inline-block;animation:busyspin .7s linear infinite"></span><span></span>';
+        document.body.appendChild(el);
+      }
+      el.lastChild.textContent = post ? "처리 중…" : "조회 중…";
+      el.style.display = "flex";
+      document.documentElement.style.cursor = "progress";
+    }
+    function hide() {
+      if (el) el.style.display = "none";
+      document.documentElement.style.cursor = "";
+    }
+    window.fetch = function (u, o) {
+      var post = !!(o && o.method && String(o.method).toUpperCase() !== "GET");
+      n++;
+      if (n === 1) t = setTimeout(function () { show(post); }, 250);
+      var done = function () { n--; if (n <= 0) { n = 0; clearTimeout(t); hide(); } };
+      return of.apply(this, arguments).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
+    };
+  })();
+
   S.get = function (url, p) {
     var q = [];
     for (var k in p) if (p[k] !== undefined && p[k] !== null && p[k] !== "") q.push(encodeURIComponent(k) + "=" + encodeURIComponent(p[k]));
@@ -50,7 +84,7 @@ var St = (function () {
   var qs = new URLSearchParams(location.search);
   function ymd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
   S.ymd = ymd;
-  S.f = {from: qs.get("from") || "", to: qs.get("to") || "", shop: qs.get("shop") || safeGet("st_shop") || "", biz: qs.get("biz") || ""};
+  S.f = {from: qs.get("from") || "", to: qs.get("to") || "", shop: qs.get("shop") || safeGet("st_shop") || "", biz: ""};   // 업종 조건은 안 씀 (예전 주소의 biz 무시)
   function safeGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
   if (S.f.shop && !SHOPS.some(function (s) { return s.no === S.f.shop; })) S.f.shop = "";
@@ -72,9 +106,7 @@ var St = (function () {
     }
     if (o.shop !== false && SHOPS.length > 1) {
       h += '<label class="fl fshop">매장<select class="in" id="f_shop" style="min-width:180px">' + S.shopOpts(S.f.shop) + "</select></label>";
-      h += '<label class="fl">업종<select class="in" id="f_biz"><option value="">전체 업종</option>' +
-        [["COS", "화장품"], ["APP", "의류"], ["NAIL", "네일"], ["HAIR", "미용"]].map(function (b) { return '<option value="' + b[0] + '"' + (S.f.biz === b[0] ? " selected" : "") + ">" + b[1] + "</option>"; }).join("") +
-        "</select></label>";
+      // 2026-12-03 업종 고르기 뺌 (매장으로만 고름)
     }
     h += o.extra || "";
     h += '<div style="display:flex;gap:8px" class="grow"><button type="button" class="btn pri" id="f_go">조회</button>' + (o.excel === false ? "" : '<button type="button" class="btn" id="f_xls">엑셀 받기</button>') + "</div>";
@@ -117,7 +149,150 @@ var St = (function () {
   };
 
   // ---------------------------------------------------------------- 표
-  /** cols = [{t, n}]  n : 0 글자 · 1 숫자(합계) · 2 숫자(합계 안 냄) · 3 % · 'h' 이미 만든 HTML.  o = {name, total, click(row, i, tr), fmt(i, v, row)} */
+  /** cols = [{t, n}]  n : 0 글자 · 1 숫자(합계) · 2 숫자(합계 안 냄) · 3 % · 'h' 이미 만든 HTML.  o = {name, total, click(row, i, tr), fmt(i, v, row), filter (false 면 필터 줄 없음), sumCalc ({칸: function (sum) → 합계 줄 값})}
+   *  제목 : 누르면 정렬 (▲ → ▼ → 처음 순서), 끌어다 놓으면 칸 순서 바꿈.  필터 줄 : 글자는 포함, 숫자는 >1000 · <=0 · 100~500 · =0 도 됨 */
+  // 표 도구 : 정렬 · 칸 옮기기 · 필터.  줄 (tr) 을 지우고 다시 만들지 않고 옮기기 · 숨기기만 하므로 화면에서 걸어 둔 체크박스 · 버튼은 그대로 동작
+  var FLT_ON = {};   // 표 (el.id) 마다 찾기 줄을 켜 두었나
+  function tableTools(el, cols, rows, o) {
+    var tb = el.querySelector("table.t"), head = tb.tHead.rows[0], body = tb.tBodies[0];
+    var trs = [].slice.call(body.querySelectorAll("tr[data-i]")), sumTr = body.querySelector("tr.sum");
+    var ord = cols.map(function (c, k) { return k; });   // 화면 칸 순서 → 처음 칸 번호
+    var sortK = -1, sortD = 0, flt = cols.map(function () { return ""; });
+    var isNum = function (k) { return cols[k].n === 1 || cols[k].n === 2 || cols[k].n === 3; };
+    function cellTxt(tr, k) { return tr.children[ord.indexOf(k)].textContent; }
+    function val(i, k) { var v = rows[i][k]; return cols[k].n === "h" ? cellTxt(trs[i], k) : v; }
+    var ths = [].slice.call(head.children);
+    ths.forEach(function (th, k) {
+      th.setAttribute("data-k", k);
+      th.title = "누르면 정렬 · 끌어서 칸 순서 바꾸기";
+      th.style.cursor = "pointer";
+      th.insertAdjacentHTML("beforeend", '<span class="sa"></span>');
+    });
+    // 필터 줄 (줄이 5개 넘을 때) : 표 위 [찾기] 단추로 켜고 끔.  켠 상태는 같은 표를 다시 그려도 유지 (끄면 찾던 글자는 지움)
+    var fr = null;
+    if (o.filter !== false && rows.length > 5) {
+      fr = tb.tHead.insertRow(-1);
+      fr.className = "flt";
+      cols.forEach(function (c, k) {
+        var th = document.createElement("th");
+        th.setAttribute("data-k", k);
+        th.innerHTML = '<input type="search" class="fi' + (isNum(k) ? " n" : "") + '" placeholder="' + (isNum(k) ? "&gt;0, 1~9" : "찾기") + '" aria-label="' + esc(c.t) + ' 필터">';
+        fr.appendChild(th);
+      });
+      fr.querySelectorAll("input").forEach(function (inp) {
+        inp.oninput = function () { flt[+inp.parentNode.getAttribute("data-k")] = inp.value.trim(); draw(); };
+        inp.onclick = function (e) { e.stopPropagation(); };
+      });
+      var bt = document.createElement("div");
+      bt.className = "tbar";
+      bt.innerHTML = '<button type="button" class="btn sm fbtn" aria-pressed="false">찾기</button>';
+      el.insertBefore(bt, el.firstChild);
+      var fb = bt.querySelector("button"), fkey = el.id || "";
+      var setF = function (on, keep) {
+        fr.style.display = on ? "" : "none";
+        fb.classList.toggle("on", on);
+        fb.setAttribute("aria-pressed", on ? "true" : "false");
+        fb.textContent = on ? "찾기 닫기" : "찾기";
+        FLT_ON[fkey] = on;
+        if (on) {
+          setTimeout(function () { var hh = head.offsetHeight; fr.querySelectorAll("th").forEach(function (th) { th.style.top = hh + "px"; }); }, 0);
+          if (!keep) { var f1 = fr.querySelector("input"); if (f1) f1.focus(); }
+        } else if (flt.some(Boolean)) {
+          fr.querySelectorAll("input").forEach(function (inp) { inp.value = ""; });
+          flt = cols.map(function () { return ""; });
+          draw();
+        }
+      };
+      fb.onclick = function () { setF(fr.style.display === "none"); };
+      setF(!!FLT_ON[fkey], true);
+    }
+    function pass(i) {
+      for (var k = 0; k < cols.length; k++) {
+        var f = flt[k]; if (!f) continue;
+        if (isNum(k)) {
+          var n = S.num(rows[i][k]), m, ff = f.replace(/,/g, "");
+          if ((m = ff.match(/^(-?[\d.]+)\s*~\s*(-?[\d.]+)$/))) { if (n < +m[1] || n > +m[2]) return false; continue; }
+          if ((m = ff.match(/^(>=|<=|>|<|=)\s*(-?[\d.]+)$/))) {
+            var x = +m[2];
+            if (!(m[1] === ">=" ? n >= x : m[1] === "<=" ? n <= x : m[1] === ">" ? n > x : m[1] === "<" ? n < x : n === x)) return false;
+            continue;
+          }
+        }
+        if (cellTxt(trs[i], k).toLowerCase().indexOf(f.toLowerCase()) < 0) return false;
+      }
+      return true;
+    }
+    function draw() {
+      var idx = trs.map(function (tr, i) { return i; });
+      if (sortK >= 0 && sortD) {
+        var k = sortK, num = isNum(k);
+        idx.sort(function (a, b) {
+          var x = val(a, k), y = val(b, k), c;
+          if (num) c = S.num(x) - S.num(y);
+          else c = String(x == null ? "" : x).localeCompare(String(y == null ? "" : y), "ko", {numeric: true});
+          return c * sortD || a - b;
+        });
+      }
+      var shown = [];
+      idx.forEach(function (i) { var ok = pass(i); trs[i].style.display = ok ? "" : "none"; body.appendChild(trs[i]); if (ok) shown.push(i); });
+      if (sumTr) {
+        body.appendChild(sumTr);
+        var lab = -1;
+        ord.forEach(function (k, p) {
+          if (cols[k].n !== 1) { sumTr.children[p].textContent = ""; if (lab < 0) lab = p; return; }
+          var t = 0; shown.forEach(function (i) { t += S.num(rows[i][k]); });
+          sumTr.children[p].textContent = S.won(t);
+        });
+        if (lab >= 0) sumTr.children[lab].textContent = shown.length < rows.length ? "합계 (" + shown.length + "줄)" : "합계";
+        // 합계 줄 계산 칸 (o.sumCalc = {칸 번호: function (sum) → 값}, sum(k) = 보이는 줄의 k 칸 합) : 비율 · 평균 같은 것
+        if (o.sumCalc) {
+          var sumOf = function (k) { var t = 0; shown.forEach(function (i) { t += S.num(rows[i][k]); }); return t; };
+          ord.forEach(function (k, p) {
+            var fn = o.sumCalc[k];
+            if (!fn) return;
+            var v = fn(sumOf);
+            sumTr.children[p].textContent = v === null || v === undefined ? "" : typeof v === "string" ? v : !isFinite(v) ? "" : cols[k].n === 3 ? v.toFixed(2) + "%" : S.won(v);
+          });
+        }
+      }
+      ths.forEach(function (th) { th.querySelector(".sa").textContent = +th.getAttribute("data-k") === sortK && sortD ? (sortD > 0 ? " ▲" : " ▼") : ""; });
+      // 엑셀 받기 : 이 표가 마지막 표이면 보이는 순서 · 칸 순서대로
+      if (o.name && S.lastTable && S.lastTable.name === o.name) {
+        S.lastTable.cols = ord.map(function (k) { return cols[k]; });
+        S.lastTable.rows = shown.map(function (i) { return ord.map(function (k) { return rows[i][k]; }); });
+      }
+    }
+    // 정렬
+    ths.forEach(function (th) {
+      th.addEventListener("click", function (e) {
+        if (e.target.closest("input,button,a,label")) return;
+        var k = +th.getAttribute("data-k");
+        if (sortK !== k) { sortK = k; sortD = 1; } else sortD = sortD === 1 ? -1 : sortD === -1 ? 0 : 1;
+        draw();
+      });
+    });
+    // 칸 옮기기 (끌어다 놓기)
+    var dragP = -1;
+    function moveCol(from, to) {
+      if (from === to || from < 0 || to < 0) return;
+      var rs = [head].concat(fr ? [fr] : [], trs, sumTr ? [sumTr] : []);
+      rs.forEach(function (r) {
+        var c = r.children[from], ref = r.children[to];
+        if (from < to) r.insertBefore(c, ref.nextSibling); else r.insertBefore(c, ref);
+      });
+      var k = ord.splice(from, 1)[0]; ord.splice(to, 0, k);
+      draw();
+    }
+    ths.forEach(function (th) {
+      th.draggable = true;
+      th.addEventListener("dragstart", function (e) { dragP = [].indexOf.call(head.children, th); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", "col"); } catch (x) {} th.classList.add("drag"); });
+      th.addEventListener("dragend", function () { th.classList.remove("drag"); [].forEach.call(head.children, function (x) { x.classList.remove("over"); }); });
+      th.addEventListener("dragover", function (e) { if (dragP < 0) return; e.preventDefault(); th.classList.add("over"); });
+      th.addEventListener("dragleave", function () { th.classList.remove("over"); });
+      th.addEventListener("drop", function (e) { e.preventDefault(); th.classList.remove("over"); moveCol(dragP, [].indexOf.call(head.children, th)); dragP = -1; });
+    });
+    if (fr || sumTr) draw();
+  }
   S.table = function (el, cols, rows, o) {
     o = o || {};
     if (typeof el === "string") el = S.$(el);
@@ -146,6 +321,7 @@ var St = (function () {
       h += "</tr>";
     }
     el.innerHTML = h + "</tbody></table></div>";
+    tableTools(el, cols, rows, o);
     if (o.click) el.querySelectorAll("tbody tr[data-i]").forEach(function (tr) {
       tr.onclick = function () { el.querySelectorAll("tr.sel").forEach(function (x) { x.classList.remove("sel"); }); tr.classList.add("sel"); o.click(rows[+tr.getAttribute("data-i")], +tr.getAttribute("data-i"), tr); };
     });

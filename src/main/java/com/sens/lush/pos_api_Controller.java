@@ -140,6 +140,7 @@ public class pos_api_Controller {
                 case "mstk_pull":  r = mstkPull(shop, in); break;
                 case "restore":    r = restore(shop, in); break;
                 case "restore_cnt": r = restoreCnt(shop); break;
+                case "update":     r = updateInfo(); break;
                 default:           r = PosJson.map("ok", 0, "err", "없는 기능 : " + fn);
             }
             posLog(fn, shop.no, in, r, System.currentTimeMillis() - t0);
@@ -266,17 +267,31 @@ public class pos_api_Controller {
         if (n(h, "cashamt") != null || n(h, "cardamt") != null)
             cashCard(() -> jdbc.update("UPDATE sale_h SET cashamt = ?, cardamt = ? WHERE shop_no = ? AND sale_no = ?",
                     d(h, "cashamt"), d(h, "cardamt"), shopNo, no));
+        // 판매원가 inamt (POS 패치 36 · add_salecost.sql 전이면 건너뜀)
+        if (n(h, "inamt") != null)
+            saleCost(() -> jdbc.update("UPDATE sale_h SET inamt = ? WHERE shop_no = ? AND sale_no = ?", d(h, "inamt"), shopNo, no));
+        // 도매 (POS 패치 41 · 42, sql/add_ws.sql 전이면 건너뜀) : sale_kind W = 도매 출고, ar_amt 외상, bef_misu 저장 전 미수
+        if (n(h, "sale_kind") != null || n(h, "ar_amt") != null)
+            ws(() -> jdbc.update("UPDATE sale_h SET sale_kind = ?, ar_amt = ?, bef_misu = ? WHERE shop_no = ? AND sale_no = ?",
+                    cut(n(h, "sale_kind"), 1), d(h, "ar_amt"), dn(h, "bef_misu"), shopNo, no));
         jdbc.update("DELETE FROM sale_d WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         jdbc.update("DELETE FROM sale_pay WHERE shop_no = ? AND sale_no = ?", shopNo, no);
         List<Object[]> dArgs = new ArrayList<>();
         for (Map<String, Object> r : ds)
-            dArgs.add(new Object[]{shopNo, no, d(r, "seq").intValue(), s(r, "item_cd"), n(r, "item_nm"), n(r, "brand_cd"), n(r, "brand_nm"),
+            // 임의 판매 (상품코드 0, POS 패치 37) : 그때 넣은 품명 free_nm 을 상품명으로
+            dArgs.add(new Object[]{shopNo, no, d(r, "seq").intValue(), s(r, "item_cd"), n(r, "free_nm") != null ? cut(s(r, "free_nm"), 100) : n(r, "item_nm"), n(r, "brand_cd"), n(r, "brand_nm"),
                     n(r, "set_cd"), d(r, "qty").intValue(), d(r, "price"), d(r, "disc_amt"), d(r, "amt"), d(r, "comm_rate"), d(r, "comm_amt"), PosJson.str(r)});
         if (!dArgs.isEmpty())
             jdbc.batchUpdate("INSERT INTO sale_d (shop_no, sale_no, seq, item_cd, item_nm, brand_cd, brand_nm, set_cd, qty, price, disc_amt, amt, " +
                     "comm_rate, comm_amt, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", dArgs);
         if (n(h, "chdate") != null && !dArgs.isEmpty())
             mig(() -> jdbc.update("UPDATE sale_d SET chdate = ? WHERE shop_no = ? AND sale_no = ?", cut(s(h, "chdate"), 8), shopNo, no));
+        // 줄 입고가 inprice (POS 패치 36 · add_salecost.sql 전이면 건너뜀)
+        List<Object[]> cArgs = new ArrayList<>();
+        for (Map<String, Object> r : ds)
+            if (n(r, "inprice") != null) cArgs.add(new Object[]{d(r, "inprice"), shopNo, no, d(r, "seq").intValue()});
+        if (!cArgs.isEmpty())
+            saleCost(() -> jdbc.batchUpdate("UPDATE sale_d SET inprice = ? WHERE shop_no = ? AND sale_no = ? AND seq = ?", cArgs));
         // 네일 : 줄 디자이너 · 상품구분 (add_nail.sql 을 실행하기 전이면 건너뜀)
         boolean anyDs = false;
         for (Map<String, Object> r : ds) if (n(r, "staff_cd") != null) { anyDs = true; break; }
@@ -331,7 +346,9 @@ public class pos_api_Controller {
             // 복구용 (매장 설정 · 직원 · 세트 구성 · 회원권 · 피부관리 · 단체 팀 · 일마감)
             "tb_set_d", "tb_grade", "tb_point_excl", "tb_mem_pass", "tb_skin_menu", "tb_skin_room", "tb_skin_staff", "tb_skin_book", "tb_pass_kind", "tb_pass_use",
             "tb_user", "tb_config", "tb_shop", "tb_pos", "tb_brand", "tb_brand_rule", "tb_comm_rule", "tb_taxfree_rate", "tb_team",
-            "tb_day_close"));
+            "tb_day_close",
+            // 도매 수금 (POS 패치 41)
+            "tb_misu_pay"));
 
     @SuppressWarnings("unchecked")
     Map<String, Object> rows(Shop shop, Map<String, Object> in) {
@@ -601,6 +618,30 @@ public class pos_api_Controller {
 
     /** 현금 · 카드 금액 : add_cashcard.sql 을 아직 실행하지 않았으면 건너뛰고 한 번만 알림 */
     static volatile boolean cashCardWarned = false;
+    private static volatile boolean saleCostWarned = false;
+    void saleCost(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!saleCostWarned) {
+                saleCostWarned = true;
+                log.warn("판매 원가 반영 건너뜀 (sql/add_salecost.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
+    private static volatile boolean wsWarned = false;
+    void ws(Runnable job) {
+        try {
+            job.run();
+        } catch (org.springframework.dao.DataAccessException e) {
+            if (!wsWarned) {
+                wsWarned = true;
+                log.warn("도매 칸 반영 건너뜀 (sql/add_ws.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
     void cashCard(Runnable job) {
         try {
             job.run();
@@ -664,6 +705,51 @@ public class pos_api_Controller {
         });
         return PosJson.map("ok", 1, "items", items.toString(), "notices", notices.toString(),
                 "item_ts", maxI[0], "notice_ts", maxN[0], "app_ver", ver[0], "app_url", ver[1]);
+    }
+
+    // ------------------------------------------------------------ /api/update  /api/update_file : POS 프로그램 업데이트
+    /** 최신 버전 · 변경 내용 · 받을 파일 (이름 US 크기 US md5, 줄 RS) */
+    private Map<String, Object> updateInfo() {
+        Map<String, String> c = new HashMap<>();
+        jdbc.query("SELECT k, v FROM hq_config WHERE k IN ('app_ver', 'app_memo')", (RowCallbackHandler) rs -> { c.put(rs.getString(1), nz(rs.getString(2))); });
+        StringBuilder b = new StringBuilder();
+        for (Map<String, Object> f : com.sens.lush.util.PosUpdate.list("live")) {
+            if (b.length() > 0) b.append(RS);
+            b.append(f.get("name")).append(US).append(f.get("size")).append(US).append(f.get("md5"));
+        }
+        return PosJson.map("ok", 1, "ver", nz(c.get("app_ver")), "memo", nz(c.get("app_memo")).replace("\r", ""), "files", b.toString());
+    }
+
+    /** 파일 하나 내려주기 : 본문 {shop_no, key, name} → 파일 그대로 (실패하면 HTTP 4xx + 글) */
+    @PostMapping("/api/update_file")
+    public void updateFile(HttpServletRequest req, HttpServletResponse res) throws IOException {
+        Map<String, Object> in;
+        try {
+            in = PosJson.obj(body(req, MAX_BODY));
+        } catch (Exception e) {
+            res.sendError(400, "요청 형식 오류");
+            return;
+        }
+        String who = "api:" + s(in, "shop_no");
+        if (AuthGuard.blockedMinutes(who) > 0) { res.sendError(403, "인증키를 여러 번 틀려 잠시 막혔습니다"); return; }
+        Shop shop = Shop.load(jdbc, s(in, "shop_no"));
+        if (shop == null || !same(shop.key, s(in, "key"))) {
+            AuthGuard.fail(who);
+            res.sendError(403, "매장번호 또는 인증키가 맞지 않습니다");
+            return;
+        }
+        AuthGuard.ok(who);
+        java.io.File f = com.sens.lush.util.PosUpdate.liveFile(s(in, "name"));
+        if (f == null) { res.sendError(404, "없는 파일 : " + s(in, "name")); return; }
+        res.setContentType("application/octet-stream");
+        res.setHeader("Content-Length", String.valueOf(f.length()));
+        res.setHeader("Cache-Control", "no-store");
+        try (java.io.InputStream i = new java.io.FileInputStream(f); java.io.OutputStream o = res.getOutputStream()) {
+            byte[] buf = new byte[65536];
+            int k;
+            while ((k = i.read(buf)) > 0) o.write(buf, 0, k);
+        }
+        System.out.println("[" + java.time.LocalDateTime.now(PosConf.KST).format(LOG_TM) + "] POS " + shop.no + " 업데이트 받음 " + f.getName() + " " + f.length() + "B");
     }
 
     // ------------------------------------------------------------ /api/mcart_list  /api/mcart_set

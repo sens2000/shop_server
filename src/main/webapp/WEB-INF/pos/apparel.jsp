@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="의류 보고서"/><c:set var="menu" value="apparel"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <h2 class="h5 fw-bold mb-2">의류 보고서</h2>
 <c:if test="${not ready}">
   <div class="alert alert-warning py-2">본사 DB 에 의류 표가 없습니다. <b>sql/add_apparel.sql</b> 을 한 번 실행하세요 (실행 뒤 POS 가 보내는 자료부터 쌓임).</div>
@@ -111,4 +111,4 @@
     if (tbl) tbl.download("csv", "의류_" + VIEW + "_" + P.get("from") + "_" + P.get("to") + ".csv", { bom: true });
   });
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

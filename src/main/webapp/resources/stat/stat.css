@@ -49,6 +49,8 @@ textarea.in{height:auto;padding:10px;line-height:1.6;resize:vertical}
 .chip.on{border-color:#0F2747;background:#0F2747;color:#fff;font-weight:700}
 /* 칸 */
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}   /* 카드 5개 한 줄 (매출현황 · 도매현황) */
+.kpis.k5 .kpi{padding:14px 16px}.kpis.k5 .kpi .v{font-size:22px}.kpis.k5 .kpi .n{font-size:12px}
 .kpi{background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .kpi .l{font-size:13px;color:#64748B;font-weight:700}
 .kpi .v{font-size:25px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -129,7 +131,7 @@ svg.chart{width:100%;display:block}
 /* 인쇄 */
 @media print{.side,.mhead,.tabbar,.filters,.no-print{display:none!important}.main{padding:0}}
 /* ---------------- 휴대폰 ---------------- */
-@media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.row.r3{grid-template-columns:1fr}}
+@media (max-width:1100px){.kpis,.kpis.k5{grid-template-columns:repeat(2,minmax(0,1fr))}.row.r3{grid-template-columns:1fr}}
 @media (max-width:800px){
   .app{display:block}
   .side{position:fixed;left:0;top:0;bottom:0;z-index:40;transform:translateX(-100%);transition:transform .2s;height:auto;width:260px}
@@ -153,3 +155,14 @@ svg.chart{width:100%;display:block}
   .grid3{grid-template-columns:1fr 1fr}
   .dlg>div{padding:16px}
 }
+/* 표 : 정렬 · 칸 옮기기 · 필터 (stat.js tableTools) */
+.t th .sa{color:#1E5AA8;font-size:11px}
+.t th[draggable="true"]{user-select:none}
+.t th.drag{opacity:.45}
+.t th.over{box-shadow:inset 3px 0 0 #1E5AA8}
+.t tr.flt th{padding:4px 6px;background:#F1F5F9;cursor:default}
+.t tr.flt .fi{width:100%;min-width:60px;height:28px;border:1px solid #CBD5E1;border-radius:6px;padding:0 6px;font-size:12px;font-weight:400;background:#fff}
+.t tr.flt .fi.n{text-align:right}
+.t tr.flt .fi:focus{outline:2px solid #93C5FD;border-color:#1E5AA8}
+.tbar{display:flex;justify-content:flex-end;margin:0 0 6px}
+.tbar .fbtn.on{background:#1E5AA8;color:#fff;border-color:#1E5AA8}

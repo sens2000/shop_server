@@ -102,15 +102,15 @@ public class pos_nail_Controller {
                     r.put("prod_amt", rs.getBigDecimal(4));
                 }, a(from, to, shop).toArray());
         // 방문 (영수증) · 손님
-        jdbc.query("SELECT h.shop_no, COUNT(*), COUNT(DISTINCT h.mem_no) FROM sale_h h WHERE h.sale_date BETWEEN ? AND ?" + sw + VALID + HAS_NAIL +
+        jdbc.query("SELECT h.shop_no, COUNT(*), COUNT(DISTINCT NULLIF(h.mem_no, '')) FROM sale_h h WHERE h.sale_date BETWEEN ? AND ?" + sw + VALID + HAS_NAIL +
                 " GROUP BY h.shop_no", (RowCallbackHandler) rs -> {
                     Map<String, Object> r = row(m, rs.getString(1));
                     r.put("visits", rs.getLong(2));
                     r.put("mems", rs.getLong(3));
                 }, a(from, to, shop).toArray());
         // 새 손님 : 기간 안 회원 중 그 전에 네일 방문이 없던 사람
-        jdbc.query("SELECT h.shop_no, COUNT(DISTINCT h.mem_no) FROM sale_h h WHERE h.sale_date BETWEEN ? AND ?" + sw + VALID + HAS_NAIL +
-                " AND h.mem_no IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sale_h p WHERE p.shop_no = h.shop_no AND p.mem_no = h.mem_no " +
+        jdbc.query("SELECT h.shop_no, COUNT(DISTINCT NULLIF(h.mem_no, '')) FROM sale_h h WHERE h.sale_date BETWEEN ? AND ?" + sw + VALID + HAS_NAIL +
+                " AND IFNULL(h.mem_no, '') <> '' AND NOT EXISTS (SELECT 1 FROM sale_h p WHERE p.shop_no = h.shop_no AND p.mem_no = h.mem_no " +
                 "AND p.sale_date < ? AND p.status <> 'R' AND IFNULL(p.cxl_yn, 'N') = 'N' " +
                 "AND EXISTS (SELECT 1 FROM sale_d y WHERE y.shop_no = p.shop_no AND y.sale_no = p.sale_no AND y.item_kind IN ('S', 'O'))) GROUP BY h.shop_no",
                 (RowCallbackHandler) rs -> row(m, rs.getString(1)).put("new_mems", rs.getLong(2)),
@@ -233,7 +233,7 @@ public class pos_nail_Controller {
         // 매장 → 손님 → 방문 날짜들
         Map<String, Map<String, List<LocalDate>>> v = new TreeMap<>();
         jdbc.query("SELECT DISTINCT h.shop_no, h.mem_no, h.sale_date FROM sale_h h WHERE h.sale_date BETWEEN ? AND ?" + sw + VALID + HAS_NAIL +
-                " AND h.mem_no IS NOT NULL ORDER BY h.shop_no, h.mem_no, h.sale_date", (RowCallbackHandler) rs -> {
+                " AND IFNULL(h.mem_no, '') <> '' ORDER BY h.shop_no, h.mem_no, h.sale_date", (RowCallbackHandler) rs -> {
                     v.computeIfAbsent(rs.getString(1), k -> new HashMap<>()).computeIfAbsent(rs.getString(2), k -> new ArrayList<>())
                      .add(rs.getDate(3).toLocalDate());
                 }, a.toArray());

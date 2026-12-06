@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <nav class="tabs"><a href="${ctx}/stat/msg">보내기</a><a href="${ctx}/stat/msg/hist">보낸 내역</a><a href="${ctx}/stat/msg/count" class="on">건수 관리</a></nav>
 <div class="filters"><label class="fl">달<input type="month" class="in" id="month"></label><button type="button" class="btn pri grow" id="go">조회</button></div>
 <div id="out" style="display:flex;flex-direction:column;gap:14px">
@@ -136,4 +136,4 @@
   load();
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

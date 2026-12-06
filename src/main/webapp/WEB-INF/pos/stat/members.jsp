@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <div class="filters" id="filters"></div>
 <div id="out" style="display:flex;flex-direction:column;gap:14px">
   <div class="kpis" id="kpis"></div>
@@ -55,4 +55,4 @@
   load();
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

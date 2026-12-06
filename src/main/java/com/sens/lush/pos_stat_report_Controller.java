@@ -303,14 +303,13 @@ public class pos_stat_report_Controller extends pos_stat_Base {
             Map<String, Object> k = jdbc.queryForMap("SELECT COUNT(*) AS cnt, SUM(h.supply_amt) AS supply, SUM(h.vat_amt) AS vat, SUM(h.in_amt) AS amt FROM st_in_h h" + where, a.toArray());
             List<Object> ap = new ArrayList<Object>(Arrays.asList(f.d1, f.d2));
             BigDecimal paid = jdbc.queryForObject("SELECT SUM(h.amt) FROM st_vendor_pay h WHERE h.pay_dt BETWEEN ? AND ? AND " + inList("h.shop_no", f.shops, ap), BigDecimal.class, ap.toArray());
-            // 거래처별 : 기간 매입 + 지금 미지급 (시작 잔액 + 모든 매입 - 모든 지급)
+            // 거래처별 : 기간 매입 + 지금 미지급 (st_vendor.mijigb = 시작 잔액 + 모든 매입 - 모든 지급 - 할인)
             List<Object> av = new ArrayList<Object>(Arrays.asList(f.d1, f.d2, f.d1, f.d2));
             String sv = inList("v.shop_no", f.shops, av);
             String vq = "SELECT x.vendor_nm, SUM(x.cnt) AS cnt, SUM(x.amt) AS amt, SUM(x.bal) AS bal FROM (SELECT v.vendor_nm, " +
                     "(SELECT COUNT(*) FROM st_in_h h WHERE h.shop_no = v.shop_no AND h.vendor_cd = v.vendor_cd AND h.status = 'N' AND h.in_dt BETWEEN ? AND ?) AS cnt, " +
                     "(SELECT IFNULL(SUM(h.in_amt), 0) FROM st_in_h h WHERE h.shop_no = v.shop_no AND h.vendor_cd = v.vendor_cd AND h.status = 'N' AND h.in_dt BETWEEN ? AND ?) AS amt, " +
-                    "v.open_bal + (SELECT IFNULL(SUM(h.in_amt), 0) FROM st_in_h h WHERE h.shop_no = v.shop_no AND h.vendor_cd = v.vendor_cd AND h.status = 'N') " +
-                    "- (SELECT IFNULL(SUM(p.amt), 0) FROM st_vendor_pay p WHERE p.shop_no = v.shop_no AND p.vendor_cd = v.vendor_cd) AS bal " +
+                    vendorBal() + " AS bal " +
                     "FROM st_vendor v WHERE " + sv + ") x GROUP BY x.vendor_nm HAVING SUM(x.cnt) > 0 OR SUM(x.bal) <> 0 ORDER BY SUM(x.amt) DESC, SUM(x.bal) DESC";
             List<List<Object>> vend = jdbc.query(vq, (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getLong(2), nz0(rs.getBigDecimal(3)), nz0(rs.getBigDecimal(4))), av.toArray());
             BigDecimal unpaid = BigDecimal.ZERO;
@@ -386,15 +385,122 @@ public class pos_stat_report_Controller extends pos_stat_Base {
                     break;
                 default:
             }
+            // 브랜드별 : 브랜드 · 재고 · 매입가 금액 (입고가 × 재고) · 정가 금액 (정가 × 재고) · 판매가 금액 (판매가 × 재고)
+            //   정가 = st_item.list_price (add_item_list_price.sql 전이면 매장이 올린 원본 sync_row 에서), 브랜드 이름은 sync_row 에서
+            if ("brand".equals(filt)) {
+                final boolean hlp = hasItemLp();
+                List<Object[]> its = jdbc.query("SELECT k.shop_no, k.item_cd, IFNULL(i.brand_cd, ''), k.qty, IFNULL(i.cost, 0), IFNULL(i.price, 0), " +
+                        (hlp ? "IFNULL(i.list_price, 0)" : "0") + " FROM st_stock k JOIN st_item i ON i.shop_no = k.shop_no AND i.item_cd = k.item_cd" + wh,
+                        (rs, i) -> new Object[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBigDecimal(7)}, b.toArray());
+                Map<String, BigDecimal> lp = new HashMap<>();
+                Map<String, String> bn = new HashMap<>();
+                if (hlp) for (Object[] x : its) if (((BigDecimal) x[6]).signum() != 0) lp.put(x[0] + "|" + x[1], (BigDecimal) x[6]);
+                try {
+                    List<Object> la = new ArrayList<>();
+                    if (!hlp) jdbc.query("SELECT shop_no, row_key, JSON_UNQUOTE(JSON_EXTRACT(data, '$.list_price')) FROM sync_row WHERE " + inList("shop_no", f.shops, la) +
+                            " AND tbl = 'tb_item' AND del_yn = 'N'", (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                                String v = rs.getString(3);
+                                if (v == null || v.isEmpty() || "null".equals(v)) return;
+                                try { lp.put(rs.getString(1) + "|" + rs.getString(2), new BigDecimal(v)); } catch (NumberFormatException ignored) { }
+                            }, la.toArray());
+                    List<Object> ba = new ArrayList<>();
+                    jdbc.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(data, '$.brand_cd')), JSON_UNQUOTE(JSON_EXTRACT(data, '$.brand_nm')) FROM sync_row WHERE " +
+                            inList("shop_no", f.shops, ba) + " AND tbl = 'tb_brand' AND del_yn = 'N'", (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                                String v = rs.getString(2);
+                                if (v != null && !v.isEmpty() && !"null".equals(v)) bn.putIfAbsent(rs.getString(1), v);
+                            }, ba.toArray());
+                } catch (org.springframework.dao.DataAccessException ignored) { }
+                Map<String, Object[]> agg = new LinkedHashMap<>();   // 브랜드 코드 → [재고, 매입가, 정가, 판매가]
+                for (Object[] x : its) {
+                    String bc = (String) x[2];
+                    long q2 = (Long) x[3];
+                    BigDecimal qd = BigDecimal.valueOf(q2);
+                    BigDecimal l = lp.get(x[0] + "|" + x[1]);
+                    Object[] a2 = agg.computeIfAbsent(bc, k2 -> new Object[]{0L, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+                    a2[0] = (Long) a2[0] + q2;
+                    a2[1] = ((BigDecimal) a2[1]).add(qd.multiply((BigDecimal) x[4]));
+                    if (l != null) a2[2] = ((BigDecimal) a2[2]).add(qd.multiply(l));
+                    a2[3] = ((BigDecimal) a2[3]).add(qd.multiply((BigDecimal) x[5]));
+                }
+                List<List<Object>> brs = new ArrayList<>();
+                for (Map.Entry<String, Object[]> e2 : agg.entrySet()) {
+                    String bc = e2.getKey();
+                    Object[] a2 = e2.getValue();
+                    brs.add(Arrays.<Object>asList(bc, bc.isEmpty() ? "(브랜드 없음)" : bn.getOrDefault(bc, bc), a2[0], a2[1], a2[2], a2[3]));
+                }
+                brs.sort((p1, p2) -> ((BigDecimal) p2.get(3)).compareTo((BigDecimal) p1.get(3)));
+                out.put("brands", brs);
+                out.put("multi", f.shops.size() > 1);
+                out.put("ok", 1);
+                json(res, 200, out);
+                return;
+            }
             String order = "value".equals(filt) ? "SUM(CASE WHEN k.qty > 0 THEN k.qty * i.cost ELSE 0 END) DESC" : "slow".equals(filt) ? "SUM(k.qty * i.cost) DESC" : "MIN(k.qty), MAX(i.item_nm)";
-            out.put("list", jdbc.query("SELECT k.item_cd, MAX(i.item_nm), MAX(IFNULL(i.brand_cd, '')), SUM(k.qty), MAX(i.price), SUM(CASE WHEN k.qty > 0 THEN k.qty * i.cost ELSE 0 END), " +
-                    "SUM(CASE WHEN k.qty <= 0 THEN 1 ELSE 0 END), COUNT(*), DATE_FORMAT(MAX(k.upd_dt), '%m-%d %H:%i') FROM st_stock k JOIN st_item i ON i.shop_no = k.shop_no AND i.item_cd = k.item_cd" +
+            // 줄 = [브랜드, 바코드, 상품명, 정가, 판매가, 입고가, 재고, 재고금액 (재고 × 입고가), 품절 매장, 매장 수, 변경시간]
+            //   정가 = st_item.list_price (add_item_list_price.sql 전이면 매장이 올린 원본 sync_row 에서), 브랜드 이름 (tb_brand) 은 sync_row 에서
+            final boolean hlp = hasItemLp();
+            List<List<Object>> list = jdbc.query("SELECT k.item_cd, MAX(i.item_nm), MAX(IFNULL(i.brand_cd, '')), SUM(k.qty), MAX(i.price), MAX(i.cost), SUM(k.qty * IFNULL(i.cost, 0)), " +
+                    "SUM(CASE WHEN k.qty <= 0 THEN 1 ELSE 0 END), COUNT(*), DATE_FORMAT(MAX(k.upd_dt), '%Y-%m-%d %H:%i'), " + (hlp ? "MAX(IFNULL(i.list_price, 0))" : "0") + " FROM st_stock k JOIN st_item i ON i.shop_no = k.shop_no AND i.item_cd = k.item_cd" +
                     wh + " GROUP BY k.item_cd" + having + " ORDER BY " + order + " LIMIT 300",
                     (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getBigDecimal(5), rs.getBigDecimal(6),
-                            rs.getLong(7), rs.getLong(8), rs.getString(9)), b.toArray()));
+                            rs.getBigDecimal(7), rs.getLong(8), rs.getLong(9), rs.getString(10), rs.getBigDecimal(11)), b.toArray());
+            Map<String, BigDecimal> lp = new HashMap<>();
+            Map<String, String> bn = new HashMap<>();
+            if (hlp) for (List<Object> r : list) if (r.get(10) != null && ((BigDecimal) r.get(10)).signum() != 0) lp.put(String.valueOf(r.get(0)), (BigDecimal) r.get(10));
+            if (!list.isEmpty()) {
+                try {
+                    List<Object> la = new ArrayList<>();
+                    String lsw = inList("shop_no", f.shops, la);
+                    StringBuilder in = new StringBuilder();
+                    for (List<Object> r : list) { in.append(in.length() == 0 ? "?" : ",?"); la.add(r.get(0)); }
+                    if (!hlp) jdbc.query("SELECT row_key, JSON_UNQUOTE(JSON_EXTRACT(data, '$.list_price')) FROM sync_row WHERE " + lsw + " AND tbl = 'tb_item' AND del_yn = 'N' AND row_key IN (" + in + ")",
+                            (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                                String v = rs.getString(2);
+                                if (v == null || v.isEmpty() || "null".equals(v)) return;
+                                try { BigDecimal x = new BigDecimal(v); lp.merge(rs.getString(1), x, BigDecimal::max); } catch (NumberFormatException ignored) { }
+                            }, la.toArray());
+                    List<Object> ba = new ArrayList<>();
+                    jdbc.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(data, '$.brand_cd')), JSON_UNQUOTE(JSON_EXTRACT(data, '$.brand_nm')) FROM sync_row WHERE " +
+                            inList("shop_no", f.shops, ba) + " AND tbl = 'tb_brand' AND del_yn = 'N'",
+                            (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                                String v = rs.getString(2);
+                                if (v != null && !v.isEmpty() && !"null".equals(v)) bn.putIfAbsent(rs.getString(1), v);
+                            }, ba.toArray());
+                } catch (org.springframework.dao.DataAccessException ignored) { }
+            }
+            List<List<Object>> rows = new ArrayList<>();
+            for (List<Object> r : list) {
+                String bc = String.valueOf(r.get(2));
+                rows.add(Arrays.<Object>asList(bn.getOrDefault(bc, bc), r.get(0), r.get(1), lp.get(String.valueOf(r.get(0))), r.get(4), r.get(5), r.get(3), r.get(6),
+                        r.get(7), r.get(8), r.get(9)));
+            }
+            out.put("list", rows);
             out.put("multi", f.shops.size() > 1);
             out.put("ok", 1);
             json(res, 200, out);
+        } catch (Denied e) {
+            err(res, e);
+        } catch (org.springframework.dao.DataAccessException e) {
+            err(res, e);
+        }
+    }
+
+    /** 재고 브랜드별 → 오른쪽 상세 : 그 브랜드 상품의 매장 · 바코드 · 제품명 · 매입가 (입고가) · 재고 (재고 0 은 뺌) */
+    @GetMapping("/stat/stock_brand.json")
+    public void stockBrand(@RequestParam(value = "brand", defaultValue = "") String brand, @RequestParam(value = "shop", defaultValue = "") String shop,
+                           HttpServletRequest req, HttpServletResponse res) throws IOException {
+        Who w = api(req, res, false);
+        if (w == null) return;
+        try {
+            F f = filter(w, "", "", shop);
+            List<Object> a = new ArrayList<Object>(Collections.singletonList(brand));
+            String sw = inList("k.shop_no", f.shops, a);
+            List<List<Object>> rows = jdbc.query("SELECT IFNULL(s.shop_nm, k.shop_no), k.item_cd, i.item_nm, i.cost, k.qty FROM st_stock k " +
+                    "JOIN st_item i ON i.shop_no = k.shop_no AND i.item_cd = k.item_cd LEFT JOIN pos_shop s ON s.shop_no = k.shop_no " +
+                    "WHERE IFNULL(i.brand_cd, '') = ? AND " + sw + " AND i.sale_yn = 'Y' AND IFNULL(i.item_kind, 'P') NOT IN ('S','O') AND k.qty <> 0 " +
+                    "ORDER BY k.shop_no, k.qty DESC, i.item_nm LIMIT 2000",
+                    (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getLong(5)), a.toArray());
+            json(res, 200, PosJson.map("ok", 1, "rows", rows));
         } catch (Denied e) {
             err(res, e);
         } catch (org.springframework.dao.DataAccessException e) {
@@ -674,5 +780,40 @@ public class pos_stat_report_Controller extends pos_stat_Base {
         List<Map<String, Object>> cols = new ArrayList<>();
         for (int c = 0; c < nc; c++) cols.add(PosJson.map("t", hd[c], "n", num[c]));
         return PosJson.map("cols", cols, "rows", rows);
+    }
+
+    /** 정가 칸 (st_item.list_price, add_item_list_price.sql) 이 있나.  있으면 그 뒤로는 다시 안 봄 */
+    private static volatile boolean itemLpOk = false;
+    private static volatile long itemLpChk = 0;
+    boolean hasItemLp() {
+        if (itemLpOk) return true;
+        if (System.currentTimeMillis() - itemLpChk < 60000) return false;
+        itemLpChk = System.currentTimeMillis();
+        try {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() " +
+                    "AND TABLE_NAME = 'st_item' AND COLUMN_NAME = 'list_price'", Integer.class);
+            itemLpOk = n != null && n > 0;
+        } catch (Exception e) {
+            itemLpOk = false;
+        }
+        return itemLpOk;
+    }
+
+    /** 미지급 식 : st_vendor.mijigb (본사가 입고 · 지급 · 거래처를 받을 때 계산해 둔 값, util/PosStat.mijigb).
+     *  add_mijigb.sql 을 아직 안 돌렸으면 예전처럼 여기서 계산 */
+    private static volatile Boolean hasMijigb = null;
+    private String vendorBal() {
+        String calc = "(v.open_bal + (SELECT IFNULL(SUM(h.in_amt - h.cash_amt - h.dc_amt), 0) FROM st_in_h h WHERE h.shop_no = v.shop_no AND h.vendor_cd = v.vendor_cd AND h.status = 'N') " +
+                "- (SELECT IFNULL(SUM(p.amt + p.dc_amt), 0) FROM st_vendor_pay p WHERE p.shop_no = v.shop_no AND p.vendor_cd = v.vendor_cd))";
+        if (hasMijigb == null || !hasMijigb) {
+            try {
+                Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() " +
+                        "AND TABLE_NAME = 'st_vendor' AND COLUMN_NAME = 'mijigb'", Integer.class);
+                hasMijigb = n != null && n > 0;
+            } catch (Exception e) {
+                hasMijigb = false;
+            }
+        }
+        return hasMijigb ? "IFNULL(v.mijigb, 0)" : calc;
     }
 }

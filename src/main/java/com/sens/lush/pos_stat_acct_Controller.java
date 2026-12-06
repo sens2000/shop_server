@@ -171,20 +171,28 @@ public class pos_stat_acct_Controller extends pos_stat_Base {
         return "pos/stat_admin";
     }
 
+    /** 통계 다시 만들기 : 뒤에서 돌리고 바로 돌아옴 (화면이 /admin/stat/rebuild.json 으로 진행 표시) */
     @PostMapping("/admin/stat/rebuild")
-    public String rebuild(Model m) {
-        long t = System.currentTimeMillis();
-        Map<String, Integer> c;
-        try {
-            c = PosStat.rebuild(jdbc);
-        } catch (Exception e) {
-            m.addAttribute("err", "다시 만들기 실패 : " + e.getMessage());
-            return admin(m);
-        }
-        StringBuilder b = new StringBuilder("통계 자료를 다시 만들었습니다 (" + (System.currentTimeMillis() - t) / 1000 + "초) : ");
-        for (Map.Entry<String, Integer> e : c.entrySet()) b.append(e.getKey()).append(' ').append(String.format("%,d", e.getValue())).append("  ");
-        m.addAttribute("msg", b.toString());
+    public String rebuild(Model m, HttpServletRequest req) {
+        if (!PosStat.startRebuild(jdbc, String.valueOf(req.getSession().getAttribute("posAdmin"))))
+            m.addAttribute("err", "이미 만드는 중입니다");
+        else
+            m.addAttribute("msg", "통계 자료 다시 만들기를 시작했습니다. 이 화면에서 진행 상황을 볼 수 있고, 화면을 닫아도 계속 돕니다.");
         return admin(m);
+    }
+
+    @PostMapping("/admin/stat/rebuild_stop")
+    public void rebuildStop(HttpServletResponse res) throws IOException {
+        PosStat.JOB.stop = true;
+        json(res, 200, PosJson.map("ok", 1));
+    }
+
+    @GetMapping("/admin/stat/rebuild.json")
+    public void rebuildJson(HttpServletResponse res) throws IOException {
+        PosStat.Job j = PosStat.JOB;
+        long end = j.running ? System.currentTimeMillis() : j.ended;
+        json(res, 200, PosJson.map("ok", 1, "running", j.running ? 1 : 0, "started", j.started, "sec", j.started == 0 ? 0 : (end - j.started) / 1000,
+                "tbl", j.tbl, "shop", j.shop, "rows", j.rows, "err", j.err, "cnt", new LinkedHashMap<>(j.cnt), "done", j.ended > 0 ? 1 : 0));
     }
 
     @PostMapping("/admin/stat/hq")

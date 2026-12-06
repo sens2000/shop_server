@@ -21,6 +21,40 @@
 </style>
 <script>
   var CTX = "${ctx}";
+  // 조회 중 표시 : 서버에 묻는 동안 (0.25초 넘으면) 화면 위 가운데에 '조회 중…' (저장 · 실행은 '처리 중…'), 마우스는 모래시계
+  (function () {
+    if (window.__busyPatched || !window.fetch) return;
+    window.__busyPatched = true;
+    var n = 0, t = null, el = null, of = window.fetch;
+    function show(post) {
+      if (!el) {
+        var st = document.createElement("style");
+        st.textContent = "@keyframes busyspin{to{transform:rotate(360deg)}}";
+        document.head.appendChild(st);
+        el = document.createElement("div");
+        el.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;" +
+          "padding:9px 20px;border-radius:22px;font-size:14px;font-weight:600;box-shadow:0 6px 16px rgba(0,0,0,.25);display:none;align-items:center;gap:10px";
+        el.innerHTML = '<span style="width:15px;height:15px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;' +
+          'display:inline-block;animation:busyspin .7s linear infinite"></span><span></span>';
+        document.body.appendChild(el);
+      }
+      el.lastChild.textContent = post ? "처리 중…" : "조회 중…";
+      el.style.display = "flex";
+      document.documentElement.style.cursor = "progress";
+    }
+    function hide() {
+      if (el) el.style.display = "none";
+      document.documentElement.style.cursor = "";
+    }
+    window.fetch = function (u, o) {
+      var post = !!(o && o.method && String(o.method).toUpperCase() !== "GET");
+      n++;
+      if (n === 1) t = setTimeout(function () { show(post); }, 250);
+      var done = function () { n--; if (n <= 0) { n = 0; clearTimeout(t); hide(); } };
+      return of.apply(this, arguments).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
+    };
+  })();
+
   // Tabulator 공통 : 글자는 escape, 숫자는 1,234, 시간은 '3분 전'
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function fmtTxt(cell) { return esc(cell.getValue()); }
@@ -49,6 +83,7 @@
     <li class="nav-item"><a class="nav-link${menu == 'notices' ? ' active' : ''}" href="${ctx}/admin/notices">공지사항</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'config' ? ' active' : ''}" href="${ctx}/admin/config">프로그램 버전</a></li>
     <li class="nav-item"><a class="nav-link${menu == 'dbsize' ? ' active' : ''}" href="${ctx}/admin/dbsize">DB 크기</a></li>
+    <li class="nav-item"><a class="nav-link${menu == 'sqllog' ? ' active' : ''}" href="${ctx}/admin/sqllog">SQL 로그</a></li>
   </ul>
   <a class="nav-link text-white-50" href="${ctx}/admin/logout">로그아웃 (${fn:escapeXml(sessionScope.posAdmin)})</a>
 </nav>

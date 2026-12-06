@@ -38,7 +38,7 @@
  
 
 
-<bean id="dataSource" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
+<bean id="dataSourceRaw" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
 	<property name="driverClassName" value="${jdbc.driver}"/> 
 	<property name="url" value="${jdbc.url}" /> 
 	<property name="username" value="${jdbc.username}"/> 
@@ -62,7 +62,7 @@
 		<property name="connectionProperties" value="autoReconnect=true" />	
 </bean>
 
-<bean id="dataSourceIps" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
+<bean id="dataSourceIpsRaw" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
 	<property name="driverClassName" value="${jdbc.driver.ips}"/> 
 	<property name="url" value="${jdbc.url.ips}" /> 
 	<property name="username" value="${jdbc.username.ips}"/> 
@@ -86,7 +86,7 @@
 		<property name="connectionProperties" value="autoReconnect=true" />	
 </bean>
 
-<bean id="dataSourceSensdb" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
+<bean id="dataSourceSensdbRaw" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
 	<property name="driverClassName" value="${jdbc.driver.sensdb}"/> 
 	<property name="url" value="${jdbc.url.sensdb}" /> 
 	<property name="username" value="${jdbc.username.sensdb}"/> 
@@ -108,6 +108,24 @@
 		
 		<!-- 연결 재시도 -->
 		<property name="connectionProperties" value="autoReconnect=true" />	
+</bean>
+
+<!-- ============================================================
+     SQL 로그 : 위 연결 (…Raw) 을 감싸서 실행한 SQL 을 남김 (파일 logs/sql_YYYYMMDD.log · 콘솔 [SQL] · 관리 화면 /admin/sqllog)
+       끄기 · 폴더 · 보관일수는 sens-pos.properties 의 sql.log*
+       아래 이름 (dataSource, dataSourceIps, dataSourceSensdb) 을 그대로 쓰므로 다른 설정은 바꿀 것 없음
+     ============================================================ -->
+<bean id="dataSource" class="com.sens.lush.util.SqlLogDataSource">
+	<constructor-arg value="MAIN"/>
+	<constructor-arg ref="dataSourceRaw"/>
+</bean>
+<bean id="dataSourceIps" class="com.sens.lush.util.SqlLogDataSource">
+	<constructor-arg value="IPS"/>
+	<constructor-arg ref="dataSourceIpsRaw"/>
+</bean>
+<bean id="dataSourceSensdb" class="com.sens.lush.util.SqlLogDataSource">
+	<constructor-arg value="SENSDB"/>
+	<constructor-arg ref="dataSourceSensdbRaw"/>
 </bean>
 
 <!-- SqlSession --> 

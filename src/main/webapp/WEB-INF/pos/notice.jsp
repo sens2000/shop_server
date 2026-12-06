@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="공지"/><c:set var="menu" value="notices"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h5 fw-bold m-0">${empty id ? '공지 쓰기' : '공지 고치기'}</h2>
   <a href="${ctx}/admin/notices">← 목록</a>
@@ -25,4 +25,4 @@
   </c:if>
   <div class="mt-3"><button class="btn btn-primary">저장</button></div>
 </form>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

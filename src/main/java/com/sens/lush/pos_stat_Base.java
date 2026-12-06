@@ -119,6 +119,32 @@ abstract class pos_stat_Base {
         return w;
     }
 
+    /**
+     * 매출 화면용 : 매장 아이디인데 그 매장이 그룹 (사용 중인 그룹 아이디) 에 묶여 있으면 같은 그룹 매장 매출도 보이게.
+     *   매출현황 (화면 · sales.json) 에서만 씀.  회원 · 매입 · 재고 등은 그대로 내 매장만
+     */
+    Who salesWho(Who w) {
+        if (w == null || w.hq() || w.group()) return w;
+        List<Map<String, Object>> sh;
+        try {
+            sh = jdbc.queryForList("SELECT DISTINCT p.shop_no, p.shop_nm FROM st_user_shop a " +
+                    "JOIN st_user g ON g.user_id = a.user_id AND g.kind = 'G' AND g.use_yn = 'Y' " +
+                    "JOIN st_user_shop b ON b.user_id = g.user_id JOIN pos_shop p ON p.shop_no = b.shop_no " +
+                    "WHERE a.shop_no = ? ORDER BY p.shop_no", w.shop);
+        } catch (Exception e) {
+            return w;
+        }
+        if (sh.size() <= 1) return w;
+        Who g = new Who();
+        g.id = w.id; g.kind = w.kind; g.nm = w.nm; g.shop = w.shop; g.memDl = w.memDl; g.mustChg = w.mustChg;
+        for (Map<String, Object> x : sh) {
+            g.shops.add(str(x.get("shop_no")));
+            g.shopNm.put(str(x.get("shop_no")), str(x.get("shop_nm")));
+        }
+        if (!g.shops.contains(w.shop)) return w;
+        return g;
+    }
+
     /** 공통 화면 값 */
     void model(Model m, Who w, HttpServletRequest req, String menu, String title) {
         m.addAttribute("menu", menu);

@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="DB 크기"/><c:set var="menu" value="dbsize"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <style>
   .kpi { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 16px; background: #fff; }
   .kpi .v { font-size: 1.5rem; font-weight: 700; }
@@ -104,4 +104,4 @@
   }
   load();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>

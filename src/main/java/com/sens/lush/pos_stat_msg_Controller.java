@@ -295,7 +295,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         jdbc.batchUpdate("INSERT INTO msg_target (job_id, seq, mem_no, mem_nm, hp, body, result) VALUES (?,?,?,?,?,?,'W')", rows);
         logAct(w.id, "MSG", "#" + job + " " + kind + " " + n + "명 " + fTitle, req);
         json(res, 200, PosJson.map("ok", 1, "job", job, "cnt", n, "at", at.format(DT), "moved", moved, "est", est.setScale(0, RoundingMode.UP)));
-        if (!at.isAfter(now.plusSeconds(5))) wake();
+        wake();   // 바로 보내기는 바로, 예약은 (msg.worker.sec=0 일 때) 그 시각에 확인하도록 예약
     }
 
     /** 칸 채우기 + 광고 문구 */
@@ -634,7 +634,35 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             t.setDaemon(true);
             return t;
         });
-        ex.scheduleWithFixedDelay(this::tick, 40, 30, TimeUnit.SECONDS);
+        // 확인 간격 (sens-pos.properties msg.worker.sec, 기본 30초).  0 = 주기 확인 안 함 :
+        //   [보내기] 누를 때 바로 (wake), 예약 발송은 그 시각에 한 번, 500명씩 나눠 보내는 중이면 2초 뒤 이어서
+        if (pollSec() > 0) ex.scheduleWithFixedDelay(this::tick, 40, pollSec(), TimeUnit.SECONDS);
+        else ex.schedule(this::tick, 40, TimeUnit.SECONDS);   // 톰캣 시작 때 남은 예약 한 번 확인
+    }
+
+    int pollSec() {
+        try { return Math.max(0, Integer.parseInt(get("msg.worker.sec", "30").trim())); } catch (NumberFormatException e) { return 30; }
+    }
+
+    private volatile java.util.concurrent.ScheduledFuture<?> nextRun;
+
+    /** 주기 확인을 끈 경우 (msg.worker.sec=0) : 다음에 확인할 때를 한 번만 예약 */
+    void planNext(boolean more) {
+        if (pollSec() > 0 || ex == null) return;
+        long delay;
+        if (more) delay = 2;   // 500명씩 보내는 중 → 바로 이어서
+        else {
+            Long due = jdbc.queryForObject("SELECT COUNT(*) FROM msg_job WHERE status IN ('R', 'S') AND send_at <= NOW()", Long.class);
+            if (due != null && due > 0) delay = 60;   // 광고 야간 대기 등 남은 것 → 1분 뒤 다시
+            else {
+                Long sec = jdbc.queryForObject("SELECT TIMESTAMPDIFF(SECOND, NOW(), MIN(send_at)) FROM msg_job WHERE status IN ('R', 'S') AND send_at > NOW()", Long.class);
+                if (sec == null) return;   // 예약 없음 → [보내기] 누를 때까지 쉼
+                delay = Math.max(1, sec + 1);
+            }
+        }
+        java.util.concurrent.ScheduledFuture<?> f = nextRun;
+        if (f != null) f.cancel(false);
+        nextRun = ex.schedule(this::tick, delay, TimeUnit.SECONDS);
     }
 
     @Override
@@ -655,11 +683,15 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             try {
                 List<Map<String, Object>> jobs = jdbc.queryForList("SELECT job_id, shop_no, kind, ad_yn, fb_yn, btn_nm, btn_url, title, send_at FROM msg_job " +
                         "WHERE status IN ('R', 'S') AND send_at <= NOW() ORDER BY send_at LIMIT 5");
+                boolean more = false;
                 for (Map<String, Object> j : jobs) {
                     // 광고는 8시까지 기다림 (내 휴대폰으로 보내는 [시험] 은 바로)
                     if ("Y".equals(j.get("ad_yn")) && quiet(LocalDateTime.now(KST)) && !str(j.get("title")).startsWith("[시험]")) continue;
                     run(j);
+                    Long w = jdbc.queryForObject("SELECT COUNT(*) FROM msg_target WHERE job_id = ? AND result = 'W'", Long.class, lng(j.get("job_id")));
+                    if (w != null && w > 0) more = true;
                 }
+                planNext(more);
             } catch (org.springframework.dao.DataAccessException e) {
                 // 표가 아직 없으면 조용히, 그 밖의 오류는 5분에 한 번 기록
                 String m = String.valueOf(e.getMessage());

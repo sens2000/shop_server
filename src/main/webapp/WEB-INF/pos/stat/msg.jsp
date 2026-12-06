@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <nav class="tabs"><a href="${ctx}/stat/msg" class="on">보내기</a><a href="${ctx}/stat/msg/hist">보낸 내역</a><a href="${ctx}/stat/msg/count">건수 관리</a></nav>
 <c:if test="${!memDl && whoKind != 'H'}"><div class="alert amber">이 아이디는 메시지를 보낼 수 없습니다 (미리보기만). 본사에 [회원 명단 · 메시지] 권한을 요청하세요.</div></c:if>
 <div class="row r3">
@@ -305,7 +305,17 @@
     if (!t || !confirm("저장한 문구 [" + t.nm + "] 를 지울까요?")) return;
     St.post("/stat/msg/tpl", {id: id, shop: t.shop, kind: kind, del: "Y"}).then(function () { St.$("tpl").value = ""; T = null; count(); }).catch(St.fail());
   };
+  // [매출현황 → 회원 실적] 에서 고른 회원 (sessionStorage st_pick = {shop, rows:[{no, nm}]}) : 문자로, 그 회원만
+  (function () {
+    var pk = null;
+    try { pk = JSON.parse(sessionStorage.getItem("st_pick") || "null"); sessionStorage.removeItem("st_pick"); } catch (e) { pk = null; }
+    if (qs.get("pick") !== "1" || !pk || !pk.rows || !pk.rows.length) return;
+    if (pk.shop) { sh.value = pk.shop; T = null; }
+    PICK = pk.rows.slice(0, 1000);
+    drawPick();
+    if (!qs.get("kind")) qs.set("kind", "S");
+  })();
   setKind(qs.get("kind") || "B");
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

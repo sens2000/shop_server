@@ -10,12 +10,12 @@
 <meta name="theme-color" content="#0F2747">
 <meta name="robots" content="noindex">
 <title>${fn:escapeXml(title)} - SHOP2026 본사 통계</title>
-<link rel="stylesheet" href="${ctx}/resources/stat/stat.css?v=20261130">
+<link rel="stylesheet" href="${ctx}/resources/stat/stat.css?v=20261206">
 <script>
   var CTX = "${ctx}", CSRF = "${csrf}", SHOPS = ${shopsJson};
   var WHO = {id: "${fn:escapeXml(whoId)}", kind: "${whoKind}", dl: ${memDl ? 'true' : 'false'}};
 </script>
-<script src="${ctx}/resources/stat/stat.js?v=20261202"></script>
+<script src="${ctx}/resources/stat/stat.js?v=20261204c"></script>
 </head>
 <body>
 <div class="app">
@@ -27,11 +27,12 @@
   <div class="whocard">
     <span class="bd bd-${whoKind}">${whoKindNm} 아이디</span>
     <b>${fn:escapeXml(whoNm)} (${fn:escapeXml(whoId)})</b>
-    <span class="sc"><c:choose><c:when test="${whoKind == 'H'}">모든 매장</c:when><c:when test="${whoKind == 'G'}">묶인 매장 ${shopCnt}곳</c:when><c:otherwise>내 매장만</c:otherwise></c:choose></span>
+    <span class="sc"><c:choose><c:when test="${whoKind == 'H'}">모든 매장</c:when><c:when test="${whoKind == 'G'}">묶인 매장 ${shopCnt}곳</c:when><c:when test="${grpSales}">매출은 그룹 ${shopCnt}곳</c:when><c:otherwise>내 매장만</c:otherwise></c:choose></span>
   </div>
   <div class="menu">
     <a href="${ctx}/stat/" class="${menu == 'dash' ? 'on' : ''}">요약</a>
     <a href="${ctx}/stat/sales" class="${menu == 'sales' ? 'on' : ''}">매출현황</a>
+    <a href="${ctx}/stat/ws" class="sub ${menu == 'ws' ? 'on' : ''}">└ 도매현황</a>
     <a href="${ctx}/stat/card" class="${menu == 'card' ? 'on' : ''}">카드 승인</a>
     <a href="${ctx}/stat/pass" class="${menu == 'pass' ? 'on' : ''}">회원권</a>
     <a href="${ctx}/stat/purchase" class="${menu == 'purchase' ? 'on' : ''}">매입현황</a>
@@ -39,6 +40,7 @@
     <a href="${ctx}/stat/members" class="${menu == 'members' && !fn:contains(pageContext.request.requestURI, 'msg') ? 'on' : ''}">회원현황</a>
     <a href="${ctx}/stat/msg" class="sub ${menu == 'members' && fn:contains(pageContext.request.requestURI, 'msg') ? 'on' : ''}">└ 알림톡 · 문자</a>
     <a href="${ctx}/stat/compare" class="${menu == 'compare' ? 'on' : ''}">매입 · 매출 대비</a>
+    <a href="${ctx}/stat/cost" class="sub ${menu == 'cost' ? 'on' : ''}">└ 원가 재적용</a>
     <c:if test="${whoKind == 'H'}"><a href="${ctx}/stat/accounts" class="${menu == 'accounts' ? 'on' : ''}">계정 관리</a></c:if>
   </div>
   <div class="foot">

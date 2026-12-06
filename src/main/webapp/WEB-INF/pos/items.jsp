@@ -2,7 +2,7 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <c:set var="title" value="신제품"/><c:set var="menu" value="items"/>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/admin_top.jspf" %>
 <h2 class="h5 fw-bold mb-2">신제품 (본사 제품)</h2>
 <p class="text-muted small mb-2">여기 넣은 제품은 매장 전송 프로그램이 30분마다 받아서, 매장에 없는 바코드는 새로 추가하고 있는 바코드는 이름 · 브랜드 · 분류만 고칩니다 (매장 설정 HQ_PRICE_YN = Y 면 가격도).</p>
 <div class="d-flex gap-2 mb-2">
@@ -34,4 +34,4 @@
   document.getElementById("find").addEventListener("click", find);
   document.getElementById("q").addEventListener("keydown", function (e) { if (e.key === "Enter") find(); });
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/admin_bottom.jspf" %>
