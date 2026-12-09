@@ -1,8 +1,8 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="include/top.jspf" %>
+<%@ include file="include/stat_top.jspf" %>
 <div class="filters" id="filters"></div>
 <div id="out" style="display:flex;flex-direction:column;gap:14px">
-  <div class="kpis" id="kpis"></div>
+  <div class="kpis k5" id="kpis"></div>
   <div class="row r32">
     <section class="panel"><div class="hd"><h2>도매 거래처 · 미수</h2></div><div id="cust"></div>
       <span class="note">출고 · 할인 · 받은 돈 · 외상 · 수금은 고른 기간,  지금 미수는 기간과 관계없이 매장 POS 가 계산한 지금 남은 금액 (이월 + 외상 − 수금) 입니다.</span></section>
@@ -50,4 +50,4 @@
   load();
 })();
 </script>
-<%@ include file="include/bottom.jspf" %>
+<%@ include file="include/stat_bottom.jspf" %>

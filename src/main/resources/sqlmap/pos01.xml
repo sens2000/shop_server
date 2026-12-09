@@ -187,6 +187,7 @@
     <foreach collection="_parameter" index="key" item="value" open="" separator="," close="">
         #{value}
     </foreach>
+    FROM DUAL
     WHERE NOT EXISTS (
         SELECT 1 FROM jepm_mst WHERE jepmcd = #{jepmcd} and shopno = #{shopno} 
     )
@@ -194,7 +195,7 @@
 
 <insert id="InsertMemberJson" parameterType="map">
   <selectKey keyProperty="memno" resultType="String" order="BEFORE">
-  	SELECT f_next_memno(#{shopno}) FROM dummy
+  	SELECT f_next_memno(#{shopno}) 
   </selectKey>
     INSERT INTO member
     <foreach collection="_parameter" index="key" item="value" open="(" separator="," close=")">
@@ -204,7 +205,7 @@
     <foreach collection="_parameter" index="key" item="value" separator=",">
         <choose>
             <when test="key == 'memno'">
-                #{shopno} || #{memno}
+                CONCAT(#{shopno}, #{memno})
             </when>
             <when test="key == 'memno6'">
                 #{memno}
@@ -216,7 +217,7 @@
     </foreach>
 </insert>
 
-<insert id="UpdateMemberJson" parameterType="map">
+<update id="UpdateMemberJson" parameterType="map">
     UPDATE member
     <set>
         <foreach collection="_parameter" index="key" item="value" separator=",">
@@ -226,7 +227,7 @@
         </foreach>
     </set>
     WHERE memno = #{memno}
-</insert>
+</update>
 
 <insert id="insertMc20mstJson" parameterType="map">
     INSERT INTO mc20_mst
@@ -239,7 +240,7 @@
     </foreach>
 </insert>
 
-<update id="insertJepmall" parameterType="java.util.HashMap"> 
+<insert id="insertJepmall" parameterType="java.util.HashMap"> 
 	insert into jepm_all (
 	  			jepmcd,   
 	         jepmnm,   
@@ -273,20 +274,20 @@
 		    NOT EXISTS (
 	        SELECT 1 FROM jepm_all WHERE jepmcd = #{jepmcd} 
     		)
-</update>
+</insert>
 
-<update id="insertJepmdown" parameterType="java.util.HashMap"> 
+<insert id="insertJepmdown" parameterType="java.util.HashMap"> 
 	insert into jepm_down (
 	  			jepmcd,   
 	         down,   
 	         prdate,   
 	         downdate,   
-	         shopno,   
+	         shopno   
 	)
-	select jepmcd,'N',DATEFORMAT(GETDATE(),'YYYYMMDDHHNNSS'),'',t.shopno
+	select jepmcd,'N',DATE_FORMAT(NOW(),'%Y%m%d%H%i%s'),'',t.shopno
 	    FROM jepm_all ,(select shopno from shop_list where shopno != #{shopno} ) t
 	    where jepmcd = #{jepmcd} 
-</update>
+</insert>
 
 	
 <select id="selectCode" parameterType="java.util.HashMap" resultType="java.lang.String"> 
@@ -311,8 +312,8 @@
 			BUSEO,CODE,NAME,IPDATE,REMK,PRDATE,MEMODATE,TELNO,HANDNO ,TOISA
 		) 
 		SELECT '0001'
-		,RIGHT('0000' + CONVERT(VARCHAR(4), MAX(CONVERT(INT, CODE)) + 1), 4) 
-		,#{NAME},REPLACE(#{IPDATE},'-',''),#{REMK},DATEFORMAT(GETDATE(),'YYYYMMDD'),'',#{TELNO},#{HANDNO},''
+		,LPAD(MAX(CAST(CODE AS UNSIGNED)) + 1, 4, '0')
+		,#{NAME},REPLACE(#{IPDATE},'-',''),#{REMK},DATE_FORMAT(NOW(),'%Y%m%d'),'',#{TELNO},#{HANDNO},''
 		FROM  SAWON_MST 
 		WHERE <![CDATA[ CODE < '0090' ]]>
 
@@ -327,13 +328,13 @@
         	,HANDNO = #{HANDNO}
         	,IPDATE = REPLACE(#{IPDATE},'-','')
         	,REMK = #{REMK}
-        	,MEMODATE = DATEFORMAT(GETDATE(),'YYYYMMDD')
+        	,MEMODATE = DATE_FORMAT(NOW(),'%Y%m%d')
         WHERE CODE = #{CODE}
 	</update>	
 
 	<update id="dataDelete" parameterType="java.util.HashMap"> 
         UPDATE SAWON_MST
-        SET TOISA = DATEFORMAT(GETDATE(),'YYYYMMDD')
+        SET TOISA = DATE_FORMAT(NOW(),'%Y%m%d')
 	    WHERE CODE IN
 	    <foreach collection="CODE_LIST" item="code" open="(" separator="," close=")">
 	        #{code}
