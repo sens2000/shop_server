@@ -166,6 +166,10 @@ abstract class pos_stat_Base {
             last = jdbc.queryForObject(q, String.class, args.toArray());
         } catch (Exception ignored) { }
         m.addAttribute("lastSend", last == null ? "" : last);
+        // 쇼핑몰 주문관리 (pos_shop.om_yn = Y 인 매장이 있을 때만 메뉴) 2026-12-09
+        List<String> om = pos_om_Controller.omShops(jdbc, w.shops);
+        m.addAttribute("omUse", !om.isEmpty());
+        m.addAttribute("omShopsJson", PosJson.str(om).replace("<", "\\u003c"));
         m.addAttribute("msgTest", !"".equals(get("msg.provider", "TEST")) && "TEST".equalsIgnoreCase(get("msg.provider", "TEST")));
     }
 

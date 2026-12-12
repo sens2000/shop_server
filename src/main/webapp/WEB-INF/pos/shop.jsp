@@ -34,6 +34,9 @@
       <div class="col-4"><label class="form-label small text-muted">사업자번호</label><input class="form-control" name="biz_no" maxlength="12" value="${fn:escapeXml(v.biz_no)}"></div>
       <div class="col-4"><label class="form-label small text-muted">대표자</label><input class="form-control" name="ceo_nm" maxlength="30" value="${fn:escapeXml(v.ceo_nm)}"></div>
       <div class="col-4"><label class="form-label small text-muted">전화</label><input class="form-control" name="tel" maxlength="20" value="${fn:escapeXml(v.tel)}"></div>
+      <div class="col-4 d-flex align-items-end"><div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="om_yn" value="Y" id="om_yn" ${v.om_yn == 'Y' ? 'checked' : ''}>
+        <label class="form-check-label" for="om_yn">쇼핑몰 주문관리 (본사 통계 메뉴)</label></div></div>
       <div class="col-12"><label class="form-label small text-muted">POS 로그인 안내 (매장에 보임)</label><input class="form-control" name="notice" maxlength="200" value="${fn:escapeXml(v.notice)}"></div>
       <div class="col-12"><label class="form-label small text-muted">본사 메모 (매장에 안 보임)</label><textarea class="form-control" name="memo" rows="3" maxlength="500">${fn:escapeXml(v.memo)}</textarea></div>
     </div>

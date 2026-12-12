@@ -29,7 +29,7 @@
       (j.stat ? "" : '<div class="alert amber">매입 · 원가 표가 없습니다 (sql/add_stat.sql 실행 필요). 매출만 보여 줍니다.</div>');
   }
 
-  // 매입 · 매출 대비 표 : [일별] (기간 1달까지) · [월별].  판매자 검색 (매출에만, 매입은 전체), 재방문 설정일 (기본 31일)
+  // 매입 · 매출 대비 표 : [일별] · [월별].  판매자 검색 (매출에만, 매입은 전체), 재방문 설정일 (기본 31일)
   var DM = {unit: "day", seller: "", rdays: 31}, dd;
   St.chips("units", [["day", "일별"], ["month", "월별"], ["brand", "브랜드"]], DM.unit, function (v) { DM.unit = v; loadDaily(); });
   function loadDaily() {
@@ -53,8 +53,8 @@
     St.$("d_note").innerHTML = St.esc(t.rows.length + (mon ? "개월" : "일")) +
       ' · 재방문 설정일 <input class="in" id="d_rd" style="width:60px;text-align:right" value="' + St.esc(String(j.rdays || DM.rdays)) + '"> 일 ' +
       '<button class="btn sm" id="d_go">적용</button>' +
-      ' <span class="c-mute">· ' + (mon ? "월별은 조회 기간을 달로 묶음" : "일별은 기간 1달 (31일) 까지") +
-      ' · 판매자 검색은 매출에만 (매입은 전체) · 매출 = 판매금액 − 할인 − 포인트사용 · 할인 = 할인 + 포인트사용' +
+      ' <span class="c-mute">· ' + (mon ? "월별은 조회 기간을 달로 묶음" : "일별") +
+      ' · 판매자 검색은 매출에만 (매입은 전체) · 영수건 = 영수증 수 (반품 · 취소 제외) · 판매금액 = 정상가 합 · 매출 = 판매금액 − 할인 − 포인트사용 · 할인 = 할인 + 포인트사용' +
       (j.hasCost ? " · 이익 = 현금 + 카드 − 판매원가" : "") +
       ' · 방문수 = 영수증 (반품 · 취소 제외, 회원 하루 1번) · 객단가 = 매출 ÷ 방문수 · 신규 = 등록일에 산 건수 · 신규매출 = 기간 안 등록 회원 매출' +
       ' · 재방문 = 등록 다음날 ~ 설정일 안에 온 회원 수</span>' +

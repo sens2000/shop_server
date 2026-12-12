@@ -12,7 +12,7 @@
       <div class="grid3"><label class="fl">알림톡 한도<input class="in" id="at_lim" inputmode="numeric"></label><label class="fl">브랜드 한도<input class="in" id="bm_lim" inputmode="numeric"></label><label class="fl">문자 한도<input class="in" id="sm_lim" inputmode="numeric"></label></div>
       <div class="grid2" style="grid-template-columns:repeat(4,minmax(0,1fr))"><label class="fl">알림톡 단가<input class="in" id="at_price" inputmode="decimal"></label><label class="fl">브랜드 단가<input class="in" id="bm_price" inputmode="decimal"></label>
         <label class="fl">단문 단가<input class="in" id="sms_price" inputmode="decimal"></label><label class="fl">장문 단가<input class="in" id="lms_price" inputmode="decimal"></label></div>
-      <div class="grid3"><label class="fl">카카오 발신 프로필 키<input class="in" id="sender_key"></label><label class="fl">문자 보내는 번호<input class="in" id="sender_tel" placeholder="02-0000-0000"></label><label class="fl">무료 수신거부 번호<input class="in" id="optout_tel" placeholder="080-000-0000"></label></div>
+      <div class="grid3"><label class="fl">카카오 발신 프로필 키<span style="display:flex;gap:6px"><input class="in" id="sender_key" style="flex:1;min-width:0"><button type="button" class="btn sm" id="k_get">가져오기</button></span></label><label class="fl">문자 보내는 번호<input class="in" id="sender_tel" placeholder="02-0000-0000"></label><label class="fl">무료 수신거부 번호<input class="in" id="optout_tel" placeholder="080-000-0000"></label></div>
       <div style="display:flex;gap:16px;flex-wrap:wrap"><label class="chk"><input type="radio" name="pay_mode" value="W"> 충전금에서 빼기</label><label class="chk"><input type="radio" name="pay_mode" value="B"> 월말 유지보수비에 합쳐 청구</label></div>
       <label class="chk"><input type="checkbox" id="warn80_yn"> 한도의 80% 가 되면 알림</label>
       <label class="chk"><input type="checkbox" id="over_yn"> 한도 넘어도 보내기 (넘은 만큼 다음 달 청구)</label>
@@ -105,6 +105,17 @@
   }
   St.$("go").onclick = function () { load(); };
   St.$("c_shop").onchange = function () { if (St.$("c_shop").value !== "*") load(St.$("c_shop").value); };
+  // 카카오 발신 프로필 키 : ipserver shop_list.kkokey 에서 가져오기 (저장은 [저장] 버튼)
+  St.$("k_get").onclick = function () {
+    var sh = St.$("c_shop").value;
+    if (!sh || sh === "*") { St.toast("매장을 고르세요"); return; }
+    St.get("/stat/msg/kkokey.json", {shop: sh}).then(function (j) {
+      if (j.ok !== 1) { St.toast(j.err || "가져오지 못했습니다"); return; }
+      if (!j.found) { St.toast(j.msg); return; }
+      St.$("sender_key").value = j.key;
+      St.toast("가져왔습니다. 확인하고 [저장] 을 누르세요");
+    }).catch(St.fail());
+  };
   St.$("c_save").onclick = function () {
     var p = {shop: St.$("c_shop").value, pay_mode: (document.querySelector('input[name="pay_mode"]:checked') || {}).value || "W",
       warn80_yn: St.$("warn80_yn").checked ? "Y" : "N", over_yn: St.$("over_yn").checked ? "Y" : "N"};

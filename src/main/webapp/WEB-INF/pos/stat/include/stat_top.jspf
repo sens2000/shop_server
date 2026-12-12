@@ -14,6 +14,7 @@
 <script>
   var CTX = "${ctx}", CSRF = "${csrf}", SHOPS = ${shopsJson};
   var WHO = {id: "${fn:escapeXml(whoId)}", kind: "${whoKind}", dl: ${memDl ? 'true' : 'false'}};
+  var OM_SHOPS = ${empty omShopsJson ? '[]' : omShopsJson};
 </script>
 <script src="${ctx}/resources/stat/stat.js?v=20261204c"></script>
 </head>
@@ -39,8 +40,16 @@
     <a href="${ctx}/stat/stock" class="${menu == 'stock' ? 'on' : ''}">재고현황</a>
     <a href="${ctx}/stat/members" class="${menu == 'members' && !fn:contains(pageContext.request.requestURI, 'msg') ? 'on' : ''}">회원현황</a>
     <a href="${ctx}/stat/msg" class="sub ${menu == 'members' && fn:contains(pageContext.request.requestURI, 'msg') ? 'on' : ''}">└ 알림톡 · 문자</a>
+    <a href="${ctx}/stat/msg/rpt" class="sub ${menu == 'rpt' ? 'on' : ''}">└ 매출 알림톡</a>
     <a href="${ctx}/stat/compare" class="${menu == 'compare' ? 'on' : ''}">매입 · 매출 대비</a>
     <a href="${ctx}/stat/cost" class="sub ${menu == 'cost' ? 'on' : ''}">└ 원가 재적용</a>
+    <c:if test="${omUse}">
+    <a href="${ctx}/stat/om" class="${menu == 'om' ? 'on' : ''}">쇼핑몰 주문</a>
+    <a href="${ctx}/stat/om/items" class="sub ${menu == 'om_items' ? 'on' : ''}">└ 제품 · 맵핑</a>
+    <a href="${ctx}/stat/om/malls" class="sub ${menu == 'om_malls' ? 'on' : ''}">└ 쇼핑몰 · 엑셀 설정</a>
+    <a href="${ctx}/stat/om/close" class="sub ${menu == 'om_close' ? 'on' : ''}">└ 마감 · 정산</a>
+    <a href="${ctx}/stat/om/stock" class="sub ${menu == 'om_stock' ? 'on' : ''}">└ 재고 반영</a>
+    </c:if>
     <c:if test="${whoKind == 'H'}"><a href="${ctx}/stat/accounts" class="${menu == 'accounts' ? 'on' : ''}">계정 관리</a></c:if>
   </div>
   <div class="foot">

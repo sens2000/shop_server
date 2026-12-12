@@ -69,7 +69,8 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         if ("M".equals(birth) || "N".equals(birth)) {
             LocalDate d = LocalDate.now(KST);
             if ("N".equals(birth)) d = d.plusMonths(1);
-            b.append(" AND LEFT(m.birth_md, 2) = ?");
+            com.sens.lush.util.PosStat.lunarRefresh(jdbc);   // 음력 회원은 올해 양력 생일 (sol_md) 로
+            b.append(" AND LEFT(").append(com.sens.lush.util.PosStat.BMD).append(", 2) = ?");
             args.add(String.format("%02d", d.getMonthValue()));
         }
         int minpt = num(nz(p.get("minpt")), 0);
@@ -510,6 +511,17 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
                     "FROM msg_wallet_log l LEFT JOIN pos_shop s ON s.shop_no = l.shop_no WHERE " + sb + " ORDER BY l.log_id DESC LIMIT 30", b.toArray());
             String cs = w.shops.contains(shop) ? shop : w.shops.isEmpty() ? "" : w.shops.get(0);
             Map<String, Object> conf = cs.isEmpty() ? null : conf(cs);
+            // 카카오 발신 프로필 키 = ipserver shop_list.kkokey (kindshop = 01 + 매장번호)
+            if (conf != null && ips != null && !"*".equals(cs)) {
+                conf = new HashMap<>(conf);
+                try {
+                    List<String> kk = ips.queryForList("SELECT kkokey FROM shop_list WHERE kindshop = ?", String.class,
+                            get("msg.sendmst.kind", "01") + cs);
+                    conf.put("sender_key", kk.isEmpty() || kk.get(0) == null ? "" : kk.get(0).trim());
+                } catch (RuntimeException e) {
+                    log.warn("shop_list.kkokey 읽기 실패 : " + e.getMessage());
+                }
+            }
             if (conf != null && !w.hq()) { conf.remove("sender_key"); }
             List<Object> c2 = new ArrayList<>();
             String so = inList("o.shop_no", w.shops, c2);
@@ -519,6 +531,26 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
                     "tpls", w.hq() ? jdbc.queryForList("SELECT tpl_id AS id, shop_no AS shop, kind, tpl_code AS code, tpl_nm AS nm, body, btn_nm AS btn, btn_url AS url FROM msg_tpl WHERE use_yn = 'Y' AND kind = 'A' ORDER BY tpl_nm") : null));
         } catch (org.springframework.dao.DataAccessException e) {
             json(res, 200, PosJson.map("ok", 0, "err", "표가 없습니다. sql/add_stat.sql 을 실행해 주세요."));
+        }
+    }
+
+    /** 카카오 발신 프로필 키 가져오기 : ipserver shop_list.kkokey (kindshop = 01 + 매장번호).  본사만 */
+    @GetMapping("/stat/msg/kkokey.json")
+    public void kkokey(@RequestParam(value = "shop", defaultValue = "") String shop, HttpServletRequest req, HttpServletResponse res) throws IOException {
+        Who w = api(req, res, false);
+        if (w == null) return;
+        if (!w.hq()) { json(res, 403, PosJson.map("ok", 0, "err", "본사 아이디만 볼 수 있습니다")); return; }
+        if (!w.shops.contains(shop)) { json(res, 200, PosJson.map("ok", 0, "err", "매장을 골라 주세요")); return; }
+        if (ips == null) { json(res, 200, PosJson.map("ok", 0, "err", "ipserver 연결이 없습니다")); return; }
+        String ks = get("msg.sendmst.kind", "01") + shop;
+        try {
+            List<String> k = ips.queryForList("SELECT kkokey FROM shop_list WHERE kindshop = ?", String.class, ks);
+            if (k.isEmpty()) { json(res, 200, PosJson.map("ok", 1, "found", 0, "kindshop", ks, "msg", "ipserver shop_list 에 " + ks + " 가 없습니다")); return; }
+            String key = k.get(0) == null ? "" : k.get(0).trim();
+            json(res, 200, PosJson.map("ok", 1, "found", key.isEmpty() ? 0 : 1, "kindshop", ks, "key", key,
+                    "msg", key.isEmpty() ? ks + " 의 kkokey 가 비어 있습니다" : ""));
+        } catch (RuntimeException e) {
+            json(res, 200, PosJson.map("ok", 0, "err", "ipserver 읽기 실패 : " + e.getMessage()));
         }
     }
 
@@ -541,6 +573,16 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         } catch (IllegalArgumentException e) {
             json(res, 200, PosJson.map("ok", 0, "err", e.getMessage()));
             return;
+        }
+        // 카카오 발신 프로필 키는 ipserver shop_list.kkokey 에 저장
+        if (!"*".equals(shop) && ips != null) {
+            String key = cut(clean(req.getParameter("sender_key")), 60);
+            try {
+                int n = ips.update("UPDATE shop_list SET kkokey = ? WHERE kindshop = ?", key, get("msg.sendmst.kind", "01") + shop);
+                if (n == 0) { json(res, 200, PosJson.map("ok", 0, "err", "ipserver shop_list 에 매장 " + shop + " 이 없어 카카오 키를 저장하지 못했습니다 (다른 설정은 저장됨)")); return; }
+            } catch (RuntimeException e) {
+                json(res, 200, PosJson.map("ok", 0, "err", "카카오 키 저장 실패 (ipserver) : " + e.getMessage())); return;
+            }
         }
         logAct(w.id, "ACCT", "메시지 설정 " + shop, req);
         json(res, 200, PosJson.map("ok", 1));

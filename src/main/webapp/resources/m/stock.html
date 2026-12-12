@@ -53,7 +53,11 @@
   .empty { text-align:center; color:var(--mut); padding:22px 0; font-size:14px; line-height:1.6; }
   .toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:999px; z-index:30; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:92%; }
   .toast.show { opacity:1; }
-  video { width:100%; border-radius:12px; background:#000; margin-top:8px; max-height:38vh; object-fit:cover; }
+  .camwrap { position:relative; margin-top:8px; }
+  video { width:100%; border-radius:12px; background:#000; max-height:38vh; object-fit:cover; display:block; }
+  .camline { position:absolute; left:8%; right:8%; top:50%; height:2px; background:#e53935; box-shadow:0 0 6px #e53935; pointer-events:none; }
+  .camtip { position:absolute; left:0; right:0; bottom:8px; text-align:center; color:#fff; font-size:13px; text-shadow:0 1px 2px #000; pointer-events:none; }
+  .camwrap.hit .camline { background:#43a047; box-shadow:0 0 10px #43a047; }
   .mask { position:fixed; inset:0; background:rgba(20,24,33,.55); z-index:20; display:none; align-items:center; justify-content:center; padding:20px; }
   .mask.show { display:flex; }
   .dlg { background:#fff; border-radius:16px; padding:20px 18px 16px; width:100%; max-width:360px; text-align:center; }
@@ -85,7 +89,11 @@
     <button id="btnCam" style="display:none">📷</button>
     <button id="btnGo">찍기</button>
   </div>
-  <video id="cam" playsinline muted style="display:none"></video>
+  <div class="camwrap" id="camWrap" style="display:none">
+    <video id="cam" playsinline muted autoplay></video>
+    <div class="camline"></div>
+    <div class="camtip" id="camTip">바코드를 빨간 선에 맞추세요</div>
+  </div>
   <div class="qrow">
     <span class="lbl">수량</span>
     <div class="step"><button id="qm">−</button><input id="qty" type="number" inputmode="numeric" value="1" min="1" max="9999"><button id="qp">+</button></div>
@@ -325,35 +333,91 @@
   }
   $("btnMine").onclick = loadMine;
 
-  // ---------------------------------------------------------- 카메라 (https + 지원 브라우저) : 켜 두면 계속 찍힘
-  var camOn = false;
-  if (window.isSecureContext && "BarcodeDetector" in window && navigator.mediaDevices) {
+  // ---------------------------------------------------------- 카메라 바코드 (https 필요) : 켜 두면 계속 찍힘
+  //   크롬 (안드로이드) : 브라우저 BarcodeDetector,   아이폰 · 삼성 인터넷 등 : ZXing (처음 한 번 내려받음)
+  //   같은 바코드는 1.5초 안에 다시 세지 않음,  찍히면 진동 · 삑 소리 · 초록 선
+  var camOn = false, camStream = null, zxReader = null, det = null, lastCd = "", lastAt = 0, camBusy = false, actx = null;
+  var FORMATS = ["ean_13", "ean_8", "code_128", "upc_a", "upc_e", "code_39", "itf"];
+  var ZX_URLS = ["/shop_server/resources/m/zxing.min.js", "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"];
+  function beep() {
+    try {
+      if (navigator.vibrate) navigator.vibrate(60);
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 1800; g.gain.value = 0.08; o.connect(g); g.connect(actx.destination);
+      o.start(); o.stop(actx.currentTime + 0.08);
+    } catch (e) {}
+  }
+  function hitFlash() { $("camWrap").classList.add("hit"); setTimeout(function () { $("camWrap").classList.remove("hit"); }, 350); }
+  function onCode(cd) {
+    cd = (cd || "").trim();
+    if (!cd || camBusy) return;
+    if (cd === lastCd && Date.now() - lastAt < 1500) return;
+    lastCd = cd; lastAt = Date.now(); camBusy = true;
+    beep(); hitFlash();
+    scan(cd, qty() * (minus ? -1 : 1)).then(function () { camBusy = false; lastAt = Date.now(); }, function () { camBusy = false; });
+  }
+  function loadScript(urls, i) {
+    return new Promise(function (ok, fail) {
+      if (window.ZXing) { ok(); return; }
+      if (i >= urls.length) { fail(new Error("ZXing")); return; }
+      var sc = document.createElement("script");
+      sc.src = urls[i];
+      sc.onload = function () { window.ZXing ? ok() : loadScript(urls, i + 1).then(ok, fail); };
+      sc.onerror = function () { loadScript(urls, i + 1).then(ok, fail); };
+      document.head.appendChild(sc);
+    });
+  }
+  function nativeOk() {
+    if (!("BarcodeDetector" in window)) return Promise.resolve(false);
+    try {
+      return BarcodeDetector.getSupportedFormats().then(function (f) { return f.indexOf("ean_13") >= 0; }, function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+  function startNative() {
+    det = det || new BarcodeDetector({ formats: FORMATS });
+    return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }).then(function (s) {
+      camStream = s; $("cam").srcObject = s; $("cam").play();
+      var loop = function () {
+        if (!camOn) return;
+        if (camBusy) { setTimeout(loop, 200); return; }
+        det.detect($("cam")).then(function (c) { if (c.length) onCode(c[0].rawValue); setTimeout(loop, 150); }, function () { setTimeout(loop, 400); });
+      };
+      loop();
+    });
+  }
+  function startZxing() {
+    $("camTip").textContent = "카메라 준비 중…";
+    return loadScript(ZX_URLS, 0).then(function () {
+      var Z = window.ZXing, hints = new Map();
+      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.CODE_128,
+        Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF]);
+      hints.set(Z.DecodeHintType.TRY_HARDER, true);
+      zxReader = new Z.BrowserMultiFormatReader(hints, 150);
+      return zxReader.decodeFromConstraints({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }, $("cam"),
+        function (res) { if (res && camOn) onCode(res.getText()); });
+    }).then(function () { $("camTip").textContent = "바코드를 빨간 선에 맞추세요"; });
+  }
+  function startCam() {
+    camOn = true; lastCd = ""; $("camWrap").style.display = ""; $("btnCam").textContent = "끄기";
+    $("q").blur();
+    nativeOk().then(function (ok) { return ok ? startNative() : startZxing(); }).catch(function (e) {
+      stopCam();
+      toast(e && e.message === "ZXing" ? "바코드 읽기 프로그램을 내려받지 못했습니다 (인터넷 확인)" : "카메라를 쓸 수 없습니다 (권한 허용 확인)");
+    });
+  }
+  function stopCam() {
+    camOn = false; $("camWrap").style.display = "none"; $("btnCam").textContent = "📷";
+    try { if (zxReader) zxReader.reset(); } catch (e) {}
+    zxReader = null;
+    if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+    try { $("cam").srcObject = null; } catch (e) {}
+  }
+  if (window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     $("btnCam").style.display = "";
-    var det = null, stream = null, lastCd = "", lastAt = 0, busy = false;
-    $("btnCam").onclick = function () {
-      if (camOn) { stopCam(); return; }
-      det = det || new BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e", "code_39", "itf"] });
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (s) {
-        stream = s; camOn = true; $("cam").style.display = ""; $("cam").srcObject = s; $("cam").play(); loop();
-        $("btnCam").textContent = "끄기";
-      }).catch(function () { toast("카메라를 쓸 수 없습니다"); });
-    };
-    var stopCam = function () {
-      camOn = false; $("cam").style.display = "none"; $("btnCam").textContent = "📷";
-      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    };
-    var loop = function () {
-      if (!camOn) return;
-      if (busy) { setTimeout(loop, 200); return; }
-      det.detect($("cam")).then(function (c) {
-        var cd = c.length ? c[0].rawValue : "";
-        // 같은 바코드는 1.5초 안에 다시 세지 않음
-        if (cd && !(cd === lastCd && Date.now() - lastAt < 1500)) {
-          lastCd = cd; lastAt = Date.now(); busy = true;
-          scan(cd, qty() * (minus ? -1 : 1)).then(function () { busy = false; lastAt = Date.now(); setTimeout(loop, 300); });
-        } else setTimeout(loop, 200);
-      }).catch(function () { setTimeout(loop, 400); });
-    };
+    $("btnCam").onclick = function () { if (camOn) stopCam(); else startCam(); };
+    // 화면을 벗어나면 카메라 끔 (배터리)
+    document.addEventListener("visibilitychange", function () { if (document.hidden && camOn) stopCam(); });
   }
 
   // ---------------------------------------------------------- 시작

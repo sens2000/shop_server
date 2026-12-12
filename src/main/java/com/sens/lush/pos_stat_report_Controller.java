@@ -548,6 +548,7 @@ public class pos_stat_report_Controller extends pos_stat_Base {
         if (w == null) return;
         try {
             F f = filter(w, from, to, shop);
+            com.sens.lush.util.PosStat.lunarRefresh(jdbc);   // 이번 달 생일 : 음력 회원은 올해 양력 생일 (sol_md)
             Map<String, Object> out = new LinkedHashMap<>();
             List<Object> a = new ArrayList<>();
             String sm = inList("m.shop_no", f.shops, a);
@@ -556,7 +557,7 @@ public class pos_stat_report_Controller extends pos_stat_Base {
             k1.addAll(a);
             Map<String, Object> k = jdbc.queryForMap("SELECT COUNT(*) AS total, SUM(CASE WHEN m.dormant_yn = 'Y' THEN 1 ELSE 0 END) AS dormant, " +
                     "SUM(CASE WHEN m.join_dt BETWEEN ? AND ? THEN 1 ELSE 0 END) AS newm, SUM(m.point_bal) AS pts, SUM(CASE WHEN m.mkt_yn = 'Y' THEN 1 ELSE 0 END) AS mkt, " +
-                    "SUM(CASE WHEN LEFT(m.birth_md, 2) = ? THEN 1 ELSE 0 END) AS birth FROM st_member m WHERE " + sm, k1.toArray());
+                    "SUM(CASE WHEN LEFT(" + com.sens.lush.util.PosStat.BMD + ", 2) = ? THEN 1 ELSE 0 END) AS birth FROM st_member m WHERE " + sm, k1.toArray());
             List<Object> k2 = new ArrayList<Object>(Arrays.asList(f.d1, f.d2));
             String sh = inList("h.shop_no", f.shops, k2);
             Map<String, Object> b = jdbc.queryForMap("SELECT COUNT(*) AS buyers, SUM(CASE WHEN x.n >= 2 THEN 1 ELSE 0 END) AS repeats, SUM(x.amt) AS amt FROM (" +
@@ -621,6 +622,8 @@ public class pos_stat_report_Controller extends pos_stat_Base {
                            HttpServletRequest req, HttpServletResponse res) throws IOException {
         Who w = api(req, res, false);
         if (w == null) return;
+        // 회원 명단 받기는 본사 관리자만 (2026-12-13)
+        if (!w.hq()) { err(res, new Denied("회원 명단 받기는 본사 관리자만 할 수 있습니다")); return; }
         F f;
         try { f = filter(w, "", "", shop); } catch (Denied e) { err(res, e); return; }
         List<Object> a = new ArrayList<>();
@@ -632,13 +635,14 @@ public class pos_stat_report_Controller extends pos_stat_Base {
             r = " AND m.dormant_yn = 'N' AND " + cond[rec];
         }
         final boolean open = w.memDl;
-        List<List<Object>> rows = jdbc.query("SELECT IFNULL(p.shop_nm, m.shop_no), m.mem_no, m.mem_nm, m.hp, IFNULL(g.grade_nm, m.grade_cd), m.join_dt, m.last_buy_dt, m.point_bal, m.mkt_yn, m.dormant_yn " +
+        com.sens.lush.util.PosStat.mgrCol(jdbc);   // 회원 관리자 칸 (없으면 만듦)
+        List<List<Object>> rows = jdbc.query("SELECT IFNULL(p.shop_nm, m.shop_no), m.mem_no, m.mem_nm, m.hp, IFNULL(g.grade_nm, m.grade_cd), m.join_dt, m.last_buy_dt, m.point_bal, m.mkt_yn, m.dormant_yn, IFNULL(m.mgr_nm, '') " +
                 "FROM st_member m LEFT JOIN pos_shop p ON p.shop_no = m.shop_no LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd WHERE " + sm + r +
                 " ORDER BY m.shop_no, m.mem_no LIMIT 100000", (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2),
                 open ? rs.getString(3) : maskNm(rs.getString(3)), open ? rs.getString(4) : maskHp(rs.getString(4)), rs.getString(5),
-                rs.getDate(6), rs.getDate(7), rs.getBigDecimal(8), rs.getString(9), rs.getString(10)), a.toArray());
+                rs.getDate(6), rs.getDate(7), rs.getBigDecimal(8), rs.getString(9), rs.getString(10), rs.getString(11)), a.toArray());
         logAct(w.id, "DL", "회원 명단 " + rows.size() + "명" + (open ? " (가림 없음)" : "") + (f.shop.isEmpty() ? "" : " 매장 " + f.shop), req);
-        csv(res, "회원명단_" + LocalDate.now(KST) + ".csv", Arrays.asList("매장", "회원번호", "이름", "휴대폰", "등급", "가입일", "마지막 구매", "포인트", "광고 동의", "휴면"), rows);
+        csv(res, "회원명단_" + LocalDate.now(KST) + ".csv", Arrays.asList("매장", "회원번호", "이름", "휴대폰", "등급", "가입일", "마지막 구매", "포인트", "광고 동의", "휴면", "관리자"), rows);
     }
 
     // ================================================================== 회원권

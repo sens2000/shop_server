@@ -45,7 +45,13 @@ public class pos_shop_Controller {
                 "(SELECT COALESCE(SUM(h.sale_amt), 0) FROM sale_h h WHERE h.shop_no = s.shop_no AND h.sale_date = ?) AS today_amt, " +
                 "CASE WHEN s.m_key IS NULL OR s.m_key = '' THEN 'N' ELSE 'Y' END AS mobile_yn " +
                 "FROM pos_shop s ORDER BY s.shop_no", Date.valueOf(today.minusDays(7)), Date.valueOf(today));
+        // 쇼핑몰 주문관리 사용 (pos_shop.om_yn).  칸이 없으면 (add_om.sql 전) 모두 N
+        Map<String, String> om = new HashMap<>();
+        try {
+            jdbc.query("SELECT shop_no, om_yn FROM pos_shop", (org.springframework.jdbc.core.RowCallbackHandler) rs -> om.put(rs.getString(1), rs.getString(2)));
+        } catch (org.springframework.dao.DataAccessException ignored) { }
         for (Map<String, Object> r : rows) {
+            r.put("om_yn", "Y".equals(om.get(String.valueOf(r.get("shop_no")))) ? "Y" : "N");
             Object e = r.get("expire_dt");
             r.put("expired", e != null && today.isAfter(LocalDate.parse(String.valueOf(e).substring(0, 10))));
         }
@@ -123,6 +129,12 @@ public class pos_shop_Controller {
             a2[args.length] = newShopKey();
             jdbc.update("INSERT INTO pos_shop (shop_nm, status, expire_dt, max_pos, grace_days, send_days, notice, memo, biz_no, ceo_nm, tel, " +
                     "shop_no, api_key, reg_dt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())", a2);
+        }
+        // 쇼핑몰 주문관리 메뉴 (sql/add_om.sql 후)
+        try {
+            jdbc.update("UPDATE pos_shop SET om_yn = ? WHERE shop_no = ?", "Y".equals(p.get("om_yn")) ? "Y" : "N", no);
+        } catch (org.springframework.dao.DataAccessException e) {
+            if ("Y".equals(p.get("om_yn"))) ra.addFlashAttribute("err", "쇼핑몰 주문관리를 켜려면 서버에서 sql/add_om.sql 을 먼저 실행해 주세요.");
         }
         ra.addFlashAttribute("msg", "저장했습니다.");
         return "redirect:/admin/shop?no=" + no;

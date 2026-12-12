@@ -44,6 +44,9 @@ public class pos_api_Controller {
     @Autowired @Qualifier("jdbcSensdb") private JdbcTemplate jdbc;
     @Autowired @Qualifier("txSensdb") private TransactionTemplate tx;
 
+    /** ipserver (Sybase, 문자 · 알림톡 건수 shop_tb · send_mst).  없으면 건수 기록만 안 함 */
+    @Autowired(required = false) @Qualifier("jdbcTemplate") private JdbcTemplate ips;
+
     /** 동작 확인 : 브라우저에서 /api/ping */
     @GetMapping("/api/ping")
     public void ping(HttpServletResponse res) throws IOException {
@@ -139,7 +142,9 @@ public class pos_api_Controller {
                 case "mstk_open":  r = tx.execute(st -> mstkOpen(shop, in)); break;
                 case "mstk_pull":  r = mstkPull(shop, in); break;
                 case "restore":    r = restore(shop, in); break;
-                case "restore_cnt": r = restoreCnt(shop); break;
+                case "restore_cnt": r = restoreCnt(shop, in); break;
+                case "kko":        r = kko(shop, in); break;
+                case "kko_chk":    r = PosJson.map("ok", 1, "sent", com.sens.lush.util.PosKko.sent(jdbc, shop.no, s(in, "tpl"), s(in, "refs"))); break;
                 case "update":     r = updateInfo(); break;
                 default:           r = PosJson.map("ok", 0, "err", "없는 기능 : " + fn);
             }
@@ -861,14 +866,46 @@ public class pos_api_Controller {
     static final String GS = "\u001d", NUL = "\u0015";
     static final int RESTORE_PAGE = 300;
 
+    /** 날짜로 거를 수 있는 표 → JSON 의 날짜 칸 (매출 쪽 · 입고 쪽).  "from" 이 있으면 그 날짜 이후 자료만 */
+    static final Map<String, String> RS_DATE = new HashMap<>();
+    static {
+        RS_DATE.put("tb_team", "team_dt");
+        RS_DATE.put("tb_day_close", "close_dt");
+        RS_DATE.put("tb_card_appr", "appr_dt");
+        RS_DATE.put("tb_cash_rcpt", "appr_dt");
+        RS_DATE.put("tb_in_h", "in_dt");
+        RS_DATE.put("tb_vendor_pay", "pay_dt");
+    }
+
+    /** "yyyy-mm-dd" 만 받음 (아니면 "" = 전체) */
+    static String ymd(String v) {
+        v = v == null ? "" : v.trim();
+        if (v.matches("\\d{8}")) v = v.substring(0, 4) + "-" + v.substring(4, 6) + "-" + v.substring(6);
+        return v.matches("\\d{4}-\\d{2}-\\d{2}") ? v : "";
+    }
+
+    /** 날짜 조건 SQL (r = sync_row 별칭).  안 거르는 표면 "" */
+    static String rsDateCond(String tbl) {
+        String col = RS_DATE.get(tbl);
+        if (col != null) return " AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(r.data, '$." + col + "')), 10) >= ?";
+        if ("tb_in_d".equals(tbl))
+            return " AND EXISTS (SELECT 1 FROM sync_row h WHERE h.shop_no = r.shop_no AND h.tbl = 'tb_in_h' AND h.del_yn = 'N' " +
+                    "AND h.row_key = SUBSTRING_INDEX(r.row_key, '|', 1) AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(h.data, '$.in_dt')), 10) >= ?)";
+        return "";
+    }
+
     @SuppressWarnings("unchecked")
     Map<String, Object> restore(Shop shop, Map<String, Object> in) {
-        String tbl = s(in, "tbl"), after = s(in, "after");
+        String tbl = s(in, "tbl"), after = s(in, "after"), from = ymd(s(in, "from"));
         List<String[]> got = new ArrayList<>();   // {키, JSON}
+        List<Object> args = new ArrayList<>();
+        String sql;
         switch (tbl) {
             case "tb_sale_h":
-                jdbc.query("SELECT sale_no, raw FROM sale_h WHERE shop_no = ? AND sale_no > ? AND raw IS NOT NULL ORDER BY sale_no LIMIT " + RESTORE_PAGE,
-                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, after);
+                sql = "SELECT sale_no, raw FROM sale_h WHERE shop_no = ? AND sale_no > ? AND raw IS NOT NULL";
+                args.add(shop.no); args.add(after);
+                if (!from.isEmpty()) { sql += " AND sale_date >= ?"; args.add(java.sql.Date.valueOf(from)); }
+                sql += " ORDER BY sale_no LIMIT " + RESTORE_PAGE;
                 break;
             case "tb_sale_d":
             case "tb_sale_pay": {
@@ -876,16 +913,24 @@ public class pos_api_Controller {
                 String[] k = after.split("\\|", -1);
                 String no = k.length > 0 ? k[0] : "";
                 int seq = k.length > 1 && k[1].matches("-?\\d+") ? Integer.parseInt(k[1]) : -1;
-                jdbc.query("SELECT CONCAT(sale_no, '|', seq), raw FROM " + t + " WHERE shop_no = ? AND (sale_no > ? OR (sale_no = ? AND seq > ?)) " +
-                        "AND raw IS NOT NULL ORDER BY sale_no, seq LIMIT " + RESTORE_PAGE,
-                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, no, no, seq);
+                sql = "SELECT CONCAT(t.sale_no, '|', t.seq), t.raw FROM " + t + " t WHERE t.shop_no = ? AND (t.sale_no > ? OR (t.sale_no = ? AND t.seq > ?)) AND t.raw IS NOT NULL";
+                args.add(shop.no); args.add(no); args.add(no); args.add(seq);
+                if (!from.isEmpty()) {
+                    sql += " AND EXISTS (SELECT 1 FROM sale_h h WHERE h.shop_no = t.shop_no AND h.sale_no = t.sale_no AND h.sale_date >= ?)";
+                    args.add(java.sql.Date.valueOf(from));
+                }
+                sql += " ORDER BY t.sale_no, t.seq LIMIT " + RESTORE_PAGE;
                 break;
             }
             default:
                 if (!TABLES.contains(tbl)) return PosJson.map("ok", 0, "err", "복구하지 않는 테이블 : " + tbl);
-                jdbc.query("SELECT row_key, data FROM sync_row WHERE shop_no = ? AND tbl = ? AND del_yn = 'N' AND row_key > ? ORDER BY row_key LIMIT " + RESTORE_PAGE,
-                        (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), shop.no, tbl, after);
+                sql = "SELECT r.row_key, r.data FROM sync_row r WHERE r.shop_no = ? AND r.tbl = ? AND r.del_yn = 'N' AND r.row_key > ?";
+                args.add(shop.no); args.add(tbl); args.add(after);
+                String cond = from.isEmpty() ? "" : rsDateCond(tbl);
+                if (!cond.isEmpty()) { sql += cond; args.add(from); }
+                sql += " ORDER BY r.row_key LIMIT " + RESTORE_PAGE;
         }
+        jdbc.query(sql, (RowCallbackHandler) rs -> got.add(new String[]{rs.getString(1), rs.getString(2)}), args.toArray());
         StringBuilder sb = new StringBuilder();
         String last = after;
         for (String[] g : got) {
@@ -911,19 +956,64 @@ public class pos_api_Controller {
         return PosJson.map("ok", 1, "rows", sb.toString(), "last", last, "more", got.size() >= RESTORE_PAGE ? 1 : 0, "cnt", got.size());
     }
 
-    /** 복구할 자료 수 (테이블별) */
-    Map<String, Object> restoreCnt(Shop shop) {
-        StringBuilder sb = new StringBuilder();
-        jdbc.query("SELECT tbl, COUNT(*) FROM sync_row WHERE shop_no = ? AND del_yn = 'N' GROUP BY tbl ORDER BY tbl", (RowCallbackHandler) rs -> {
-            if (sb.length() > 0) sb.append(US);
-            sb.append(rs.getString(1)).append('=').append(rs.getLong(2));
-        }, shop.no);
-        Long h = jdbc.queryForObject("SELECT COUNT(*) FROM sale_h WHERE shop_no = ?", Long.class, shop.no);
-        Long d = jdbc.queryForObject("SELECT COUNT(*) FROM sale_d WHERE shop_no = ?", Long.class, shop.no);
-        Long p = jdbc.queryForObject("SELECT COUNT(*) FROM sale_pay WHERE shop_no = ?", Long.class, shop.no);
-        if (sb.length() > 0) sb.append(US);
-        sb.append("tb_sale_h=").append(h).append(US).append("tb_sale_d=").append(d).append(US).append("tb_sale_pay=").append(p);
-        return PosJson.map("ok", 1, "cnt", sb.toString());
+    /** 복구할 자료 수 (테이블별).  sfrom (매출일자) · ifrom (입고일자) 이 있으면 그 날짜 이후 수도 함께 : "tb_in_h=1200  (2026-12-01 이후 35)" */
+    Map<String, Object> restoreCnt(Shop shop, Map<String, Object> in) {
+        String sfrom = ymd(s(in, "sfrom")), ifrom = ymd(s(in, "ifrom"));
+        List<String> out = new ArrayList<>();
+        List<Object[]> base = new ArrayList<>();
+        jdbc.query("SELECT tbl, COUNT(*) FROM sync_row WHERE shop_no = ? AND del_yn = 'N' GROUP BY tbl ORDER BY tbl",
+                (RowCallbackHandler) rs -> base.add(new Object[]{rs.getString(1), rs.getLong(2)}), shop.no);
+        for (Object[] b : base) {
+            String tbl = (String) b[0];
+            String one = tbl + "=" + b[1];
+            String from = rsFromOf(tbl, sfrom, ifrom);
+            if (!from.isEmpty()) {
+                Long c = jdbc.queryForObject("SELECT COUNT(*) FROM sync_row r WHERE r.shop_no = ? AND r.tbl = ? AND r.del_yn = 'N'" + rsDateCond(tbl),
+                        Long.class, shop.no, tbl, from);
+                one += "  (" + from + " 이후 " + c + ")";
+            }
+            out.add(one);
+        }
+        String[][] sale = { {"tb_sale_h", "sale_h"}, {"tb_sale_d", "sale_d"}, {"tb_sale_pay", "sale_pay"} };
+        for (String[] t : sale) {
+            Long c = jdbc.queryForObject("SELECT COUNT(*) FROM " + t[1] + " WHERE shop_no = ?", Long.class, shop.no);
+            String one = t[0] + "=" + c;
+            if (!sfrom.isEmpty()) {
+                Long f = "sale_h".equals(t[1])
+                        ? jdbc.queryForObject("SELECT COUNT(*) FROM sale_h WHERE shop_no = ? AND sale_date >= ?", Long.class, shop.no, java.sql.Date.valueOf(sfrom))
+                        : jdbc.queryForObject("SELECT COUNT(*) FROM " + t[1] + " t JOIN sale_h h ON h.shop_no = t.shop_no AND h.sale_no = t.sale_no " +
+                                "WHERE t.shop_no = ? AND h.sale_date >= ?", Long.class, shop.no, java.sql.Date.valueOf(sfrom));
+                one += "  (" + sfrom + " 이후 " + f + ")";
+            }
+            out.add(one);
+        }
+        return PosJson.map("ok", 1, "cnt", String.join(String.valueOf(US), out));
+    }
+
+    /** 표가 어느 날짜를 따르는지 : 매출 쪽 → sfrom,  입고 쪽 → ifrom,  그 밖 → "" */
+    static String rsFromOf(String tbl, String sfrom, String ifrom) {
+        switch (tbl) {
+            case "tb_in_h": case "tb_in_d": case "tb_vendor_pay": return ifrom;
+            case "tb_team": case "tb_day_close": case "tb_card_appr": case "tb_cash_rcpt": return sfrom;
+            default: return "";
+        }
+    }
+
+    // ------------------------------------------------------------ /api/kko  /api/kko_chk  알림톡 (회원가입 · 피부관리 예약)
+    //   {"tpl":"shop24","sms":"JOIN","force":0,"user":"직원","list":[{"hp","mem_no","mem_nm","ref","params":{"고객명":"…"}}]}
+    //   한 명이면 list 대신 hp · mem_no · mem_nm · ref · params 를 바로 넣어도 됨
+    //   kko_chk : {"tpl","refs":"ref\u001fref…"} → sent : 이미 보낸 ref
+    @SuppressWarnings("unchecked")
+    Map<String, Object> kko(Shop shop, Map<String, Object> in) {
+        List<Object> list;
+        if (in.get("list") instanceof List) list = (List<Object>) in.get("list");
+        else {
+            list = new ArrayList<>();
+            Map<String, Object> one = new LinkedHashMap<>();
+            for (String k : new String[]{"hp", "mem_no", "mem_nm", "ref", "params"}) one.put(k, in.get(k));
+            list.add(one);
+        }
+        return com.sens.lush.util.PosKko.send(jdbc, ips, shop.no, s(in, "tpl"), s(in, "sms"), list, "1".equals(s(in, "force")), s(in, "user"));
     }
 
     // ------------------------------------------------------------ 도우미

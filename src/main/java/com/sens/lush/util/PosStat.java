@@ -35,6 +35,55 @@ public final class PosStat {
     private static volatile boolean warned = false;
     /** 도매 (add_ws.sql) : 아직 없으면 건너뛰고 한 번만 알림 */
     private static volatile boolean wsWarned = false;
+    /** 회원 관리자 칸 (st_member.mgr_nm) : 없으면 한 번 만듦 (sql/add_member_mgr.sql 과 같음) */
+    private static volatile boolean mgrOk = false;
+    public static void mgrCol(JdbcTemplate jdbc) {
+        if (mgrOk) return;
+        try {
+            Integer c = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'st_member' AND COLUMN_NAME = 'mgr_nm'", Integer.class);
+            if (c == null || c == 0) jdbc.execute("ALTER TABLE st_member ADD COLUMN mgr_nm VARCHAR(50) NULL COMMENT '회원 관리자 (POS 에서 글로 입력)'");
+            mgrOk = true;
+        } catch (DataAccessException e) {
+            log.warn("st_member.mgr_nm 칸을 만들지 못함 (sql/add_member_mgr.sql 실행 필요) : " + e.getMostSpecificCause().getMessage());
+        }
+    }
+    /** 회원 생일 양력 / 음력 칸 : 없으면 한 번 만듦
+     *    lunar_yn = Y 음력 / N 양력 (POS 패치 45),  sol_md = 음력 생일의 올해 양력 MMDD,  sol_yr = sol_md 를 계산한 해 */
+    private static volatile boolean lunarOk = false;
+    public static void lunarCol(JdbcTemplate jdbc) {
+        if (lunarOk) return;
+        try {
+            String[][] cols = {{"lunar_yn", "CHAR(1) NOT NULL DEFAULT 'N' COMMENT '생일 Y 음력 / N 양력 (POS 패치 45)'"},
+                    {"sol_md", "CHAR(4) NULL COMMENT '음력 생일의 올해 양력 MMDD'"}, {"sol_yr", "SMALLINT NULL COMMENT 'sol_md 를 계산한 해'"}};
+            for (String[] c : cols) {
+                Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'st_member' AND COLUMN_NAME = ?", Integer.class, c[0]);
+                if (n == null || n == 0) jdbc.execute("ALTER TABLE st_member ADD COLUMN " + c[0] + " " + c[1]);
+            }
+            lunarOk = true;
+        } catch (DataAccessException e) {
+            log.warn("st_member 생일 양력 / 음력 칸을 만들지 못함 : " + e.getMostSpecificCause().getMessage());
+        }
+    }
+
+    /** 생일 MMDD (m = st_member) : 음력 회원은 올해 양력 생일 (sol_md).  쓰기 전에 lunarRefresh 를 부름 */
+    public static final String BMD = "(CASE WHEN m.lunar_yn = 'Y' AND m.sol_md IS NOT NULL THEN m.sol_md ELSE m.birth_md END)";
+
+    /** 음력 생일 회원의 sol_md 를 올해로 (해가 바뀐 뒤 처음 부를 때 한 번).  칸이 없으면 만듦 */
+    private static volatile int lunarYear = 0;
+    public static void lunarRefresh(JdbcTemplate jdbc) {
+        lunarCol(jdbc);
+        int y = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).getYear();
+        if (!lunarOk || lunarYear == y) return;
+        try {
+            List<Object[]> up = new ArrayList<>();
+            jdbc.query("SELECT shop_no, mem_no, birth_md FROM st_member WHERE lunar_yn = 'Y' AND (sol_yr IS NULL OR sol_yr <> ?)",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> up.add(new Object[]{LunarKr.solarMd(rs.getString(3), y), y, rs.getString(1), rs.getString(2)}), y);
+            if (!up.isEmpty()) jdbc.batchUpdate("UPDATE st_member SET sol_md = ?, sol_yr = ? WHERE shop_no = ? AND mem_no = ?", up);
+            lunarYear = y;
+        } catch (DataAccessException e) {
+            log.warn("음력 생일 다시 계산 실패 : " + e.getMostSpecificCause().getMessage());
+        }
+    }
     private static void ws(Runnable job) {
         try {
             job.run();
@@ -128,6 +177,27 @@ public final class PosStat {
                     ws(() -> jdbc.update("UPDATE st_member SET mem_kind = ?, biz_no = ?, ceo_nm = ?, tel = ?, credit_lmt = ?, misu_open = ?, misu_amt = ? " +
                             "WHERE shop_no = ? AND mem_no = ?", cut(n(r, "mem_kind"), 1), cut(n(r, "biz_no"), 20), cut(n(r, "ceo_nm"), 30), cut(n(r, "tel"), 20),
                             d(r, "credit_lmt"), d(r, "misu_open"), d(r, "misu_amt"), shop, s(r, "mem_no")));
+                // 회원 관리자 (POS 패치 43 · 44 : tb_member.mgr_nm, 글로 입력).  단체 매장은 안 씀
+                if (r.containsKey("mgr_nm")) {
+                    mgrCol(jdbc);
+                    try {
+                        jdbc.update("UPDATE st_member SET mgr_nm = ? WHERE shop_no = ? AND mem_no = ?", cut(n(r, "mgr_nm"), 50), shop, s(r, "mem_no"));
+                    } catch (DataAccessException e) {
+                        warn(e);
+                    }
+                }
+                // 생일 양력 / 음력 (POS 패치 45 : tb_member.lunar_yn, Y = 음력).  음력이면 올해 양력 생일 (sol_md) 도 계산
+                if (r.containsKey("lunar_yn")) {
+                    lunarCol(jdbc);
+                    try {
+                        String lu = yn(r, "lunar_yn", "N");
+                        int y = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).getYear();
+                        jdbc.update("UPDATE st_member SET lunar_yn = ?, sol_md = ?, sol_yr = ? WHERE shop_no = ? AND mem_no = ?",
+                                lu, "Y".equals(lu) ? LunarKr.solarMd(md, y) : null, y, shop, s(r, "mem_no"));
+                    } catch (DataAccessException e) {
+                        warn(e);
+                    }
+                }
                 break;
             }
             case "tb_grade":

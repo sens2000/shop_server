@@ -11,7 +11,7 @@
 (function () {
   // 2026-12-03 메뉴 뺌 : 매출 구분 · 일별 매출 구분 · 월별 매출 구분 · 월별 여행사 · 결제수단 · 국내 외국인 단체 · 여행사 가이드 (서버 sales.json 은 그대로)
   // 2026-12-04 메뉴 뺌 : 시간대 · 요일
-  var VIEWS = [["daily", "일별"], ["perf", "실적"], ["grade", "등급"], ["joinmon", "회원등록월판매"], ["memmon", "회원월별"], ["monthly", "월별"], ["monuser", "월별 · 판매사원"], ["monbrand", "월별 · 브랜드"], ["shop", "매장별"], ["item", "상품"], ["brand", "브랜드"],
+  var VIEWS = [["daily", "일별"], ["rcpt", "영수건"], ["perf", "실적"], ["grade", "등급"], ["mgrgrade", "관리사+등급"], ["joinmon", "회원등록월판매"], ["memmon", "회원월별"], ["monthly", "월별"], ["monuser", "월별 · 판매사원"], ["monbrand", "월별 · 브랜드"], ["shop", "매장별"], ["item", "상품"], ["brand", "브랜드"],
                ["user", "판매사원"]];
   var view = new URLSearchParams(location.search).get("view") || "daily", data;
   // 등급 표 합계 줄 : 이익율 = 이익 합 / 매출액 합, 객단가 = 매출액 합 / 방문수 합, 비중 = 100%
@@ -182,7 +182,7 @@
     var pf = view === "perf";   // 실적 : 위 숫자 카드 · 그래프 없이 표만
     St.$("kpis").style.display = pf ? "none" : "";
     // 그래프 없이 표만 : 실적 · 월별 · 월별 판매사원 · 월별 브랜드 · 상품 · 브랜드 · 판매사원 (2026-12-04)
-    var noG = pf || ["grade", "joinmon", "memmon", "monthly", "monuser", "monbrand", "item", "brand", "user"].indexOf(view) >= 0;
+    var noG = pf || ["rcpt", "grade", "mgrgrade", "joinmon", "memmon", "monthly", "monuser", "monbrand", "item", "brand", "user"].indexOf(view) >= 0;
     St.$("g_panel").style.display = noG ? "none" : "";
     if (noG) St.$("graph").innerHTML = "";
     if (pf) { drawPerf(j); return; }
@@ -232,7 +232,7 @@
     var t = j.table, ac = j.amtCol, rows = t.rows;
     St.$("g_title").textContent = nm + " 매출";
     St.$("t_title").textContent = nm + " 표";
-    St.$("t_note").textContent = rows.length + "줄";
+    St.$("t_note").textContent = rows.length + "줄" + (view === "rcpt" ? " · 영수증 1장씩, 최근 순 (10000건까지) · 순매출 = 매출 − 할인 − 포인트사용" : "");
     if (noG) {
       // 그래프 없음
     } else if (j.chart === "hbar") St.hbars("graph", rows.map(function (r) { return [r[0] + (view === "item" ? " " + r[1] : ""), r[ac]]; }), {max: 15});
@@ -248,12 +248,43 @@
       rows = t.rows;
       St.$("t_note").textContent = "판매 줄 금액 기준 (영수증 전체 할인 · 포인트 사용 전). 회원권은 판 날 매출, 관리할 때 차감은 [회원권] 보고서";
     }
+    if (view === "rcpt") { drawRcpt(j, t, nm); return; }
     if (view === "joinmon") jmFilter(j);
     if (view === "user") userFilter(j);
     if (view === "item" || view === "brand") itemFilter(j);
     St.table("tbl", t.cols, rows, {name: "매출_" + nm,
-      sumCalc: view === "grade" ? gradeSum(t.cols) : view === "joinmon" ? joinSum(t.cols) : view === "user" ? userSum(t.cols) : view === "brand" ? brandSum(t.cols) : null,
+      sumCalc: view === "grade" || view === "mgrgrade" ? gradeSum(t.cols) : view === "joinmon" ? joinSum(t.cols) : view === "user" ? userSum(t.cols) : view === "brand" ? brandSum(t.cols) : null,
       fmt: view === "user" ? function (i, v) { if (t.cols[i].t === "객수량") return v === null || v === undefined || v === "" ? "" : St.num(v).toFixed(2); } : null});
+  }
+  // ---------------------------------------------------------------- 영수건 : 왼쪽 영수증 목록, 줄을 누르면 오른쪽에 그 영수증 상세 (상품 · 결제)
+  function drawRcpt(j, t, nm) {
+    St.$("tbl").innerHTML = '<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">' +
+      '<div id="rc_list" style="flex:1 1 560px;min-width:0;max-height:72vh;overflow:auto"></div>' +
+      '<div id="rc_det" style="flex:0 0 400px;max-width:100%;position:sticky;top:8px;border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#fff">' +
+      '<div class="empty">영수증을 누르면 상세 매출이 나옵니다</div></div></div>';
+    St.table("rc_list", t.cols, t.rows, {name: "매출_" + nm, empty: "기간 안에 영수증이 없습니다", click: function (r) {
+      var key = String(r[2]), shop = j.rshop || "", no = key, k = key.indexOf(" · ");
+      if (k > 0) { shop = key.slice(0, k); no = key.slice(k + 3); }
+      rcptDetail(shop, no);
+    }});
+  }
+  function rcptDetail(shop, no) {
+    var el = St.$("rc_det");
+    el.innerHTML = '<div class="empty">불러오는 중…</div>';
+    St.get("/stat/rcpt_detail.json", {shop: shop, no: no}).then(function (d) {
+      if (!d.ok) { el.innerHTML = '<div class="empty">' + St.esc(d.err || "오류") + "</div>"; return; }
+      var h = d.h, row = function (a, b, c) { return '<div style="display:flex;justify-content:space-between;padding:2px 0' + (c ? ";" + c : "") + '"><span class="c-mute">' + a + "</span><span>" + b + "</span></div>"; };
+      var st = h.st === "정상" ? "" : ' <span class="neg">[' + St.esc(h.st) + "]</span>";
+      el.innerHTML = '<div style="font-weight:700;font-size:15px;margin-bottom:6px">영수증 ' + St.esc(h.sale_no) + st + "</div>" +
+        row("일시", St.esc(h.dt + " " + (h.tm || ""))) + row("회원", St.esc(h.mem)) + row("판매자", St.esc(h.user)) +
+        '<div id="rc_items" style="margin:10px 0"></div>' +
+        row("매출 (정상가)", St.won(h.tot_amt)) + row("할인", St.won(h.disc_amt)) + row("포인트사용", St.won(h.use_point)) +
+        row("<b>순매출</b>", "<b>" + St.won(h.net) + "</b>", "border-top:1px solid #e2e8f0;margin-top:4px;padding-top:6px") +
+        row("현금", St.won(h.cash)) + row("카드", St.won(h.card)) +
+        '<div style="margin-top:10px;font-weight:600">결제</div><div id="rc_pays"></div>';
+      St.table("rc_items", [{t: "상품", n: 0}, {t: "브랜드", n: 0}, {t: "수량", n: 1}, {t: "단가", n: 2}, {t: "할인", n: 1}, {t: "금액", n: 1}], d.items, {empty: "상품 줄이 없습니다", filter: false});
+      St.table("rc_pays", [{t: "결제수단", n: 0}, {t: "금액", n: 1}], d.pays, {empty: "결제 내역이 없습니다", total: false, filter: false});
+    }).catch(function (e) { el.innerHTML = '<div class="empty">' + St.esc(e && e.message ? e.message : "오류") + "</div>"; });
   }
   // ---------------------------------------------------------------- 실적 : 조회구분 기간실적 (조회 기간 from ~ to), 회원별.  체크한 회원에게 문자
   var PSEL = {}, AMT = ["", ""];   // 검색 옵션 : 기간실적금액 (빈 칸 = 제한 없음, 처음에는 무제한)
@@ -266,7 +297,7 @@
       ' · 기간실적금액 <input class="in" id="pf_a1" style="width:110px;text-align:right" value="' + n2(AMT[0]) + '" placeholder="제한 없음"> ~ ' +
       '<input class="in" id="pf_a2" style="width:110px;text-align:right" value="' + n2(AMT[1]) + '" placeholder="제한 없음"> 원 ' +
       '<button class="btn sm" id="pf_go">적용</button>' +
-      " · " + R.length + "명" + (R.length >= 3000 ? " (3000명까지)" : "") + " · 방문수 = 영수증 (취소 · 반품 제외), 객단가 = 실적 ÷ 방문수" +
+      " · " + R.length + "명" + " · 방문수 = 영수증 (취소 · 반품 제외), 객단가 = 실적 ÷ 방문수" +
       (j.full ? "" : " · 이름 · 휴대폰은 가려서 보여 줌") +
       (j.send ? ' <button class="btn sm" id="pf_send" style="margin-left:8px">고른 회원에게 문자</button> <span id="pf_cnt" class="c-mute"></span>' : "");
     PSEL = {};
@@ -323,6 +354,14 @@
   }
   St.redraw = function () { if (data) draw(); };
   St.filters({onGo: load});
+  // 회원이 나오는 표 (실적 · 회원월별 · 영수건) 엑셀 받기는 본사 관리자만 (2026-12-13)
+  if (WHO.kind !== "H" && St.$("f_xls")) {
+    var xls0 = St.$("f_xls").onclick;
+    St.$("f_xls").onclick = function () {
+      if (["perf", "memmon", "rcpt"].indexOf(view) >= 0) { St.toast("회원 자료 엑셀 받기는 본사 관리자만 할 수 있습니다"); return; }
+      xls0.apply(this, arguments);
+    };
+  }
   load();
 })();
 </script>

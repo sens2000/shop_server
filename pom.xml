@@ -224,6 +224,17 @@
 			<version>4.7</version>
 			<scope>test</scope>
 		</dependency>
+	<!-- 쇼핑몰 주문관리 (주문서 엑셀 읽기 : xlsx · xls · 비밀번호 엑셀) 2026-12-09 -->
+	<dependency>
+	    <groupId>org.apache.poi</groupId>
+	    <artifactId>poi</artifactId>
+	    <version>4.1.2</version>
+	</dependency>
+	<dependency>
+	    <groupId>org.apache.poi</groupId>
+	    <artifactId>poi-ooxml</artifactId>
+	    <version>4.1.2</version>
+	</dependency>
 	</dependencies>
     <build>
         <plugins>

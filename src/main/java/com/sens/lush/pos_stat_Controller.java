@@ -33,8 +33,10 @@ public class pos_stat_Controller extends pos_stat_Base {
 
     // ================================================================== 로그인
     @GetMapping("/stat/login")
-    public String loginForm(@RequestParam(value = "kind", defaultValue = "S") String kind, Model m) {
+    public String loginForm(@RequestParam(value = "kind", defaultValue = "S") String kind,
+                            @RequestParam(value = "next", defaultValue = "") String next, Model m) {
         m.addAttribute("kind", "G".equals(kind) ? "G" : "S");
+        m.addAttribute("next", "m".equals(next) || "pc".equals(next) ? next : "");
         return "pos/stat/login";
     }
 
@@ -43,9 +45,11 @@ public class pos_stat_Controller extends pos_stat_Base {
                         @RequestParam(value = "id", defaultValue = "") String id,
                         @RequestParam(value = "pw", defaultValue = "") String pw,
                         @RequestParam(value = "keep", defaultValue = "") String keep,
+                        @RequestParam(value = "next", defaultValue = "") String next,
                         HttpServletRequest req, Model m) {
         id = clean(id);
         m.addAttribute("kind", "G".equals(kind) ? "G" : "S");
+        m.addAttribute("next", "m".equals(next) || "pc".equals(next) ? next : "");
         m.addAttribute("id", id);
         String guard = "stat:" + id.toLowerCase() + "@" + req.getRemoteAddr();
         if (AuthGuard.blockedMinutes(guard) > 0) {
@@ -75,6 +79,9 @@ public class pos_stat_Controller extends pos_stat_Base {
             s.setAttribute("statCsrf", newKey());
             s.setMaxInactiveInterval("Y".equals(keep) ? 30 * 24 * 3600 : 8 * 3600);
             logAct(id, "LOGIN", null, req);
+            // 스마트폰 매출관리 : next=m 이거나 휴대폰 브라우저면 /stat/m  (next=pc 면 PC 화면)
+            String ua = nz(req.getHeader("User-Agent"));
+            if ("m".equals(next) || (!"pc".equals(next) && ua.matches(".*(Mobi|Android|iPhone).*"))) return "redirect:/stat/m";
             return "redirect:/stat/";
         }
         AuthGuard.fail(guard);
@@ -131,6 +138,16 @@ public class pos_stat_Controller extends pos_stat_Base {
     }
 
     // ================================================================== 화면 주소
+    /** 스마트폰 매출관리 (2026-12-13) : 요약 · 영수건 · 매출표 · 매입 · 재고 · 회원.  자료는 PC 통계 JSON 그대로 */
+    @GetMapping("/stat/m")
+    public String mobile(HttpServletRequest req, Model m) {
+        Who w = who(req);
+        if (w == null) return "redirect:/stat/login?next=m";
+        if (w.mustChg) return "redirect:/stat/pw";
+        model(m, w, req, "m", "매출관리");
+        return "pos/stat/m";
+    }
+
     @GetMapping({"/stat", "/stat/"})
     public String dash(HttpServletRequest req, Model m) { return page(req, m, "dash", "요약", "dash"); }
 
@@ -296,6 +313,7 @@ public class pos_stat_Controller extends pos_stat_Base {
         out.put("hasCost", hasCost() ? 1 : 0);
         // 회원 실적 : 조회 기간 (from ~ to) 동안 회원별 순매출 · 방문 (영수증) · 객단가.  문자 보내기에 회원번호를 넘김
         if ("perf".equals(view)) {
+            com.sens.lush.util.PosStat.lunarCol(jdbc);   // 생일 양력 / 음력 칸 (없으면 만듦)
             boolean full = w.hq() || w.memDl;   // [회원 명단 · 메시지] 권한이 없으면 이름 · 휴대폰 가림
             // 검색 옵션 : 기간실적금액 amt1 ~ amt2 (빈 값이면 제한 없음)
             String a1 = nz(req.getParameter("amt1")).replaceAll("[^0-9-]", ""), a2 = nz(req.getParameter("amt2")).replaceAll("[^0-9-]", "");
@@ -311,13 +329,14 @@ public class pos_stat_Controller extends pos_stat_Base {
             List<Map<String, Object>> rs;
             try {
                 rs = jdbc.queryForList("SELECT h.shop_no, h.mem_no, MAX(IFNULL(g.grade_nm, m.grade_cd)) AS gnm, MAX(IFNULL(m.mem_nm, '')) AS nm, " +
-                        "MAX(CASE WHEN m.birth_dt IS NOT NULL THEN DATE_FORMAT(m.birth_dt, '%Y-%m-%d') WHEN LENGTH(m.birth_md) = 4 THEN CONCAT(LEFT(m.birth_md, 2), '-', RIGHT(m.birth_md, 2)) ELSE '' END) AS birth, " +
+                        "MAX(CASE WHEN m.lunar_yn = 'Y' AND LENGTH(m.birth_md) = 4 THEN CONCAT(IFNULL(DATE_FORMAT(m.birth_dt, '%Y-'), ''), LEFT(m.birth_md, 2), '-', RIGHT(m.birth_md, 2), ' (음)') " +   // 음력 : 연도 + 음력 월일 (음)
+                        "WHEN m.birth_dt IS NOT NULL THEN DATE_FORMAT(m.birth_dt, '%Y-%m-%d') WHEN LENGTH(m.birth_md) = 4 THEN CONCAT(LEFT(m.birth_md, 2), '-', RIGHT(m.birth_md, 2)) ELSE '' END) AS birth, " +
                         "MAX(IFNULL(m.hp, '')) AS hp, SUM(h.sale_amt) AS amt, SUM(CASE WHEN " + RCPT + " THEN 1 ELSE 0 END) AS visit, " +
                         "MAX(CASE WHEN m.hp REGEXP '^01[0-9]{8,9}$' THEN 1 ELSE 0 END) AS hpok, MAX(IFNULL(m.mkt_yn, 'N')) AS mkt " +
                         "FROM sale_h h LEFT JOIN st_member m ON m.shop_no = h.shop_no AND m.mem_no = h.mem_no " +
                         "LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd " +
                         "WHERE h.mem_no IS NOT NULL AND h.mem_no <> '' AND h.mem_no <> '999999999999' AND h.sale_date BETWEEN ? AND ?" + sw +   // 999999999999 = 비회원 (임시 회원번호) 제외
-                        " GROUP BY h.shop_no, h.mem_no" + hv + " ORDER BY SUM(h.sale_amt) DESC LIMIT 3000", pa.toArray());
+                        " GROUP BY h.shop_no, h.mem_no" + hv + " ORDER BY SUM(h.sale_amt) DESC", pa.toArray());
             } catch (org.springframework.dao.DataAccessException e) {
                 json(res, 200, PosJson.map("ok", 0, "err", "회원 표가 없습니다. sql/add_stat.sql 을 실행하고 [통계 자료 다시 만들기] 를 눌러 주세요."));
                 return;
@@ -699,6 +718,38 @@ public class pos_stat_Controller extends pos_stat_Base {
                 chart = "hbar";
                 break;
             }
+            case "mgrgrade": {
+                // 관리사 + 등급 : 회원 담당 관리자 (st_member.mgr_nm, POS 회원 등록의 관리자) 별로, 회원의 지금 등급마다
+                //   관리자가 비었으면 '(관리자 없음)', 비회원 판매는 '(비회원)'
+                //   계산은 [등급] 과 같음.  매출액 = 금액 - 포인트사용 - 할인, 회원수 = 기간 안에 산 회원, 방문수 = 회원 하루 1번 (비회원은 영수증 수)
+                //   비중 = 매출액 / 전체 매출액.  여러 매장이면 관리사 칸 앞에 매장 이름 (표를 만든 뒤)
+                com.sens.lush.util.PosStat.mgrCol(jdbc);   // 회원 관리자 칸 (없으면 만듦)
+                String nonMem = "(IFNULL(h.mem_no, '') = '' OR RIGHT(h.mem_no, 6) = '999999')";
+                String mgrNm = "CASE WHEN " + nonMem + " THEN '(비회원)' ELSE COALESCE(NULLIF(TRIM(m.mgr_nm), ''), '(관리자 없음)') END";
+                String inner = "SELECT CONCAT(h.shop_no, '|', " + mgrNm + ") AS uid, " +
+                        "CASE WHEN " + nonMem + " THEN '비회원' ELSE COALESCE(g.grade_nm, m.grade_cd, '등급 없음') END AS gnm, " +
+                        "MAX(CASE WHEN " + nonMem + " THEN -999999 ELSE IFNULL(g.sort_no, -1) END) AS srt, " +
+                        "SUM(h.tot_amt) - SUM(IFNULL(h.use_point, 0)) - SUM(h.disc_amt) AS amt, SUM(IFNULL(h.cashamt, 0)) AS cash, SUM(IFNULL(h.cardamt, 0)) AS card, " +
+                        "SUM(IFNULL(h.use_point, 0)) + SUM(h.disc_amt) AS dc, " + (hc ? "SUM(h.inamt)" : "0") + " AS cost, " +
+                        "COUNT(DISTINCT CASE WHEN NOT (" + RCPT + ") THEN NULL WHEN " + nonMem + " THEN NULL ELSE CONCAT(h.shop_no, '|', h.mem_no) END) AS mems, " +
+                        "COUNT(DISTINCT CASE WHEN NOT (" + RCPT + ") THEN NULL WHEN " + nonMem + " THEN CONCAT('#', h.shop_no, '|', h.sale_no) ELSE CONCAT(h.shop_no, '|', h.mem_no, '|', h.sale_date) END) AS visits " +
+                        "FROM sale_h h LEFT JOIN st_member m ON m.shop_no = h.shop_no AND m.mem_no = h.mem_no " +
+                        "LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd " +
+                        "WHERE h.sale_date BETWEEN ? AND ?" + sw + " GROUP BY 1, 2";
+                sql = "SELECT x.uid, x.gnm, x.amt, x.cash, x.card, x.dc" +
+                        (hc ? ", x.cash + x.card - x.cost, ROUND((x.cash + x.card - x.cost) * 100 / NULLIF(x.amt, 0), 2)" : "") +
+                        ", x.mems, x.visits, ROUND(x.amt / NULLIF(x.visits, 0)), ROUND(x.amt * 100 / NULLIF(SUM(x.amt) OVER (), 0), 2) " +
+                        "FROM (" + inner + ") x ORDER BY SUM(x.amt) OVER (PARTITION BY x.uid) DESC, x.uid, x.srt DESC, x.amt DESC";
+                if (hc) {
+                    hd = new String[]{"관리사", "등급", "매출액", "현금", "카드", "사은+할인", "이익", "이익율", "회원수", "방문수", "객단가", "비중"};
+                    num = new int[]{0, 0, 1, 1, 1, 1, 1, 3, 1, 1, 2, 3};
+                } else {
+                    hd = new String[]{"관리사", "등급", "매출액", "현금", "카드", "사은+할인", "회원수", "방문수", "객단가", "비중"};
+                    num = new int[]{0, 0, 1, 1, 1, 1, 1, 1, 2, 3};
+                }
+                chart = "none";
+                break;
+            }
             case "joinmon": {
                 // 회원등록월 판매 : 기간 안 회원 판매를 회원 등록년월 (st_member.join_dt) 로 묶음.  비회원 판매는 뺌
                 //   판매금액 = 금액 - 할인 - 포인트사용, 이익 = 현금 + 카드 - 판매원가, 이익율 = 이익 / 판매금액
@@ -813,6 +864,26 @@ public class pos_stat_Controller extends pos_stat_Base {
                 out.put("seller", bseller);
                 break;
             }
+            case "rcpt": {
+                // 영수건 : 기간 안 영수증 1장씩 (최근 순, 10000건까지).  매출 = 정상가 (tot_amt), 순매출 = 매출 - 할인 - 포인트사용
+                //   구분 = 정상 / 반품 (status R) / 취소 (cxl_yn Y).  회원 이름은 [회원 명단 · 메시지] 권한이 있을 때만
+                boolean rfull = w.hq() || w.memDl;
+                String rwho = hasStaff() ? "COALESCE(NULLIF(h.staff_id, ''), h.user_id)" : "h.user_id";
+                String rmem = "CASE WHEN IFNULL(h.mem_no, '') = '' OR RIGHT(h.mem_no, 6) = '999999' THEN '비회원' ELSE " +
+                        (rfull ? "CONCAT(IFNULL(NULLIF(m.mem_nm, ''), h.mem_no), ' (', h.mem_no, ')')" : "h.mem_no") + " END";
+                String rnet = "(h.tot_amt - h.disc_amt - IFNULL(h.use_point, 0))";
+                sql = "SELECT DATE_FORMAT(h.sale_date, '%Y-%m-%d'), DATE_FORMAT(h.sale_dt, '%H:%i'), " +
+                        (f.shops.size() > 1 ? "CONCAT(h.shop_no, ' · ', h.sale_no)" : "h.sale_no") + ", " + rmem + ", IFNULL(" + rwho + ", ''), " +
+                        "h.tot_amt, h.disc_amt, IFNULL(h.use_point, 0), " + rnet + ", IFNULL(h.cashamt, 0), IFNULL(h.cardamt, 0), " +
+                        "CASE WHEN IFNULL(h.cxl_yn, 'N') = 'Y' THEN '취소' WHEN h.status = 'R' THEN '반품' ELSE '정상' END " +
+                        "FROM sale_h h LEFT JOIN st_member m ON m.shop_no = h.shop_no AND m.mem_no = h.mem_no " +
+                        "WHERE h.sale_date BETWEEN ? AND ?" + sw + " ORDER BY h.sale_date DESC, h.sale_dt DESC, h.sale_no DESC LIMIT 10000";
+                hd = new String[]{"일자", "시간", "영수증번호", "회원", "판매자", "매출", "할인", "포인트사용", "순매출", "현금", "카드", "구분"};
+                out.put("rshop", f.shops.size() == 1 ? f.shops.get(0) : "");   // 영수증번호 칸 = 매장이 하나면 영수증번호, 여럿이면 "매장 · 영수증번호"
+                num = new int[]{0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0};
+                chart = "none";
+                break;
+            }
             case "pay":
                 sql = "SELECT p.pay_type, COUNT(DISTINCT p.shop_no, p.sale_no), SUM(p.amt) FROM sale_pay p JOIN sale_h h ON h.shop_no = p.shop_no AND h.sale_no = p.sale_no " +
                         "WHERE h.sale_date BETWEEN ? AND ?" + sw + " GROUP BY p.pay_type ORDER BY SUM(p.amt) DESC";
@@ -911,12 +982,60 @@ public class pos_stat_Controller extends pos_stat_Base {
             return;
         }
         out.put("chart", chart);
+        // 관리사 + 등급 : 관리사 칸 "매장|관리자" → 관리자,  여러 매장이면 앞에 매장 이름
+        if ("mgrgrade".equals(v)) {
+            Map<String, String> snm = new HashMap<>();
+            boolean multi = f.shops.size() > 1;
+            if (multi) jdbc.query("SELECT shop_no, shop_nm FROM pos_shop", (org.springframework.jdbc.core.RowCallbackHandler) rs -> snm.put(rs.getString(1), rs.getString(2)));
+            @SuppressWarnings("unchecked")
+            List<List<Object>> trs = (List<List<Object>>) ((Map<String, Object>) out.get("table")).get("rows");
+            for (List<Object> r : trs) {
+                String uk = str(r.get(0));
+                int p = uk.indexOf('|');
+                String sh = p < 0 ? "" : uk.substring(0, p), lb = p < 0 ? uk : uk.substring(p + 1);
+                r.set(0, multi ? (snm.containsKey(sh) ? snm.get(sh) : sh) + " · " + lb : lb);
+            }
+        }
         // 그래프 값 : 첫 칸 이름, 금액 칸
         int amtCol = "grade".equals(v) || "joinmon".equals(v) ? 1 : "kind".equals(v) ? 3 : "item".equals(v) ? 4 : "brand".equals(v) ? 3 : "pay".equals(v) ? 2 : "user".equals(v) ? 1 : "hour".equals(v) || "cust".equals(v) ? 2
                 : "weekday".equals(v) ? 3 : "guide".equals(v) ? 4 : "monthly".equals(v) || "shop".equals(v) ? 4 : "daily".equals(v) ? 6 : 5;
         out.put("amtCol", amtCol);
         out.put("ok", 1);
         json(res, 200, out);
+    }
+
+    // ================================================================== 매출현황 [영수건] : 영수증 1장 상세 (상품 줄 · 결제)
+    @GetMapping("/stat/rcpt_detail.json")
+    public void rcptDetailJson(@RequestParam(value = "shop", defaultValue = "") String shop, @RequestParam(value = "no", defaultValue = "") String no,
+                               HttpServletRequest req, HttpServletResponse res) throws IOException {
+        Who w = api(req, res, false);
+        if (w == null) return;
+        if (!w.shops.contains(shop)) { json(res, 403, PosJson.map("ok", 0, "err", "볼 수 없는 매장입니다")); return; }
+        boolean full = w.hq() || w.memDl;
+        String who = hasStaff() ? "COALESCE(NULLIF(h.staff_id, ''), h.user_id)" : "h.user_id";
+        List<Map<String, Object>> hs = jdbc.queryForList("SELECT h.sale_no, DATE_FORMAT(h.sale_date, '%Y-%m-%d') AS dt, DATE_FORMAT(h.sale_dt, '%H:%i:%s') AS tm, " +
+                "IFNULL(h.mem_no, '') AS mem_no, IFNULL(m.mem_nm, '') AS mem_nm, IFNULL(" + who + ", '') AS uid, " +
+                "h.tot_amt, h.disc_amt, IFNULL(h.use_point, 0) AS use_point, (h.tot_amt - h.disc_amt - IFNULL(h.use_point, 0)) AS net, " +
+                "IFNULL(h.cashamt, 0) AS cash, IFNULL(h.cardamt, 0) AS card, " +
+                "CASE WHEN IFNULL(h.cxl_yn, 'N') = 'Y' THEN '취소' WHEN h.status = 'R' THEN '반품' ELSE '정상' END AS st " +
+                "FROM sale_h h LEFT JOIN st_member m ON m.shop_no = h.shop_no AND m.mem_no = h.mem_no WHERE h.shop_no = ? AND h.sale_no = ?", shop, no);
+        if (hs.isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "영수증이 없습니다")); return; }
+        Map<String, Object> h = hs.get(0);
+        String mno = str(h.get("mem_no")), mnm = str(h.get("mem_nm"));
+        boolean nonMem = mno.isEmpty() || mno.endsWith("999999");
+        h.put("mem", nonMem ? "비회원" : (full && !mnm.isEmpty() ? mnm + " (" + mno + ")" : full ? mno : (mnm.isEmpty() ? mno : maskNm(mnm) + " (" + mno + ")")));
+        h.remove("mem_nm");
+        Map<String, String> unm = userNames(Collections.singletonList(shop));
+        String uid = str(h.get("uid"));
+        h.put("user", unm.containsKey(uid) ? unm.get(uid) + " (" + uid + ")" : uid);
+        List<List<Object>> items = new ArrayList<>();
+        jdbc.query("SELECT IFNULL(NULLIF(d.item_nm, ''), d.item_cd), IFNULL(d.brand_nm, ''), d.qty, d.price, IFNULL(d.disc_amt, 0), d.amt FROM sale_d d " +
+                "WHERE d.shop_no = ? AND d.sale_no = ? ORDER BY d.seq", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                items.add(Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getBigDecimal(3), rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getBigDecimal(6))), shop, no);
+        List<List<Object>> pays = new ArrayList<>();
+        jdbc.query("SELECT p.pay_type, SUM(p.amt) FROM sale_pay p WHERE p.shop_no = ? AND p.sale_no = ? GROUP BY p.pay_type ORDER BY SUM(p.amt) DESC",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> pays.add(Arrays.<Object>asList(pos_report_Controller.payNm(rs.getString(1)), rs.getBigDecimal(2))), shop, no);
+        json(res, 200, PosJson.map("ok", 1, "h", h, "items", items, "pays", pays));
     }
 
     // ================================================================== 매입 · 매출 대비
@@ -977,7 +1096,7 @@ public class pos_stat_Controller extends pos_stat_Base {
     //   재방문 = 등록일 다음날 ~ 등록일 + rdays (기본 31) 일 사이에 온 회원 수 (일 · 월 안에서 1명 1번), 재방문매출 = 그 매출
     //   검색 seller = 판매자 (판매사원 staff_id, 없으면 POS 사용자 user_id) : 매출에만.  매입은 늘 전체
     //   매입 = 입고 전표 (status N) 합계, 매입 현금 · 할인 = st_in_h.cash_amt · dc_amt (sql/add_in_cash.sql 전이면 0)
-    //   unit = day (일별, 기간 31일까지) / month (월별, 조회 기간을 달로 묶음)
+    //   unit = day (일별) / month (월별, 조회 기간을 달로 묶음)
     @GetMapping("/stat/compare_daily.json")
     public void compareDailyJson(@RequestParam(value = "from", defaultValue = "") String from, @RequestParam(value = "to", defaultValue = "") String to,
                                  @RequestParam(value = "shop", defaultValue = "") String shop, @RequestParam(value = "seller", defaultValue = "") String seller,
@@ -988,7 +1107,7 @@ public class pos_stat_Controller extends pos_stat_Base {
         F f;
         try { f = filter(w, from, to, shop); } catch (Denied e) { json(res, 403, PosJson.map("ok", 0, "err", e.getMessage())); return; }
         boolean mon = "month".equals(unit);
-        if (!mon && f.days() > 31) { json(res, 200, PosJson.map("ok", 0, "err", "일별은 기간을 1달 (31일) 까지 볼 수 있습니다. 기간을 줄이거나 [월별] 을 고르세요.")); return; }
+        // 일별도 기간 제한 없음 (filter 의 400일까지)
         String sk = mon ? "DATE_FORMAT(h.sale_date, '%Y-%m')" : "DATE_FORMAT(h.sale_date, '%Y-%m-%d')";
         String ik = mon ? "DATE_FORMAT(h.in_dt, '%Y-%m')" : "DATE_FORMAT(h.in_dt, '%Y-%m-%d')";
         int rd;
@@ -1001,10 +1120,10 @@ public class pos_stat_Controller extends pos_stat_Base {
         String rev = "(NOT " + nonMem + " AND h.sale_date > DATE(m.join_dt) AND h.sale_date <= DATE(m.join_dt) + INTERVAL " + rd + " DAY)";
         String sel = seller.trim();
 
-        // 날짜별 칸 : 0 매출, 1 현금, 2 카드, 3 할인, 4 판매원가, 5 방문수, 6 신규, 7 신규매출, 8 재방문, 9 재방문매출, 10 매입, 11 매입현금, 12 매입할인
+        // 날짜별 칸 : 0 매출, 1 현금, 2 카드, 3 할인, 4 판매원가, 5 방문수, 6 신규, 7 신규매출, 8 재방문, 9 재방문매출, 10 매입, 11 매입현금, 12 매입할인, 13 영수건, 14 판매금액
         Map<String, BigDecimal[]> day = new TreeMap<>();   // 날짜 · 월 오름차순
         java.util.function.Function<String, BigDecimal[]> row = k -> day.computeIfAbsent(k, x -> {
-            BigDecimal[] b = new BigDecimal[13];
+            BigDecimal[] b = new BigDecimal[15];
             Arrays.fill(b, BigDecimal.ZERO);
             return b;
         });
@@ -1019,12 +1138,15 @@ public class pos_stat_Controller extends pos_stat_Base {
                 "SUM(CASE WHEN " + RCPT + " AND NOT " + nonMem + " AND h.sale_date = DATE(m.join_dt) THEN 1 ELSE 0 END), " +
                 "SUM(CASE WHEN NOT " + nonMem + " AND DATE(m.join_dt) BETWEEN '" + f.from + "' AND '" + f.to + "' THEN " + a1 + " ELSE 0 END), " +
                 "COUNT(DISTINCT CASE WHEN " + RCPT + " AND " + rev + " THEN CONCAT(h.shop_no, '|', h.mem_no) END), " +
-                "SUM(CASE WHEN " + rev + " THEN " + a1 + " ELSE 0 END) " +
+                "SUM(CASE WHEN " + rev + " THEN " + a1 + " ELSE 0 END), " +
+                "SUM(CASE WHEN " + RCPT + " THEN 1 ELSE 0 END), SUM(h.tot_amt) " +   // 영수건 (매출현황과 같음 : 반품 · 취소 제외), 판매금액 (정상가)
                 "FROM sale_h h LEFT JOIN st_member m ON m.shop_no = h.shop_no AND m.mem_no = h.mem_no " +
                 "WHERE h.sale_date BETWEEN ? AND ? AND " + sw + " GROUP BY 1";
         jdbc.query(sq, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
             BigDecimal[] b = row.apply(rs.getString(1));
             for (int c = 0; c < 10; c++) b[c] = nz0(rs.getBigDecimal(c + 2));
+            b[13] = nz0(rs.getBigDecimal(12));
+            b[14] = nz0(rs.getBigDecimal(13));
         }, sa.toArray());
 
         // 매입 (늘 전체).  st_ 표가 없으면 0
@@ -1046,8 +1168,8 @@ public class pos_stat_Controller extends pos_stat_Base {
         }
 
         // 표
-        List<String> hd = new ArrayList<>(Arrays.asList(mon ? "월" : "일자", "매출", "현금", "카드", "할인", "현금+카드"));
-        List<Integer> nm = new ArrayList<>(Arrays.asList(0, 1, 1, 1, 1, 1));
+        List<String> hd = new ArrayList<>(Arrays.asList(mon ? "월" : "일자", "영수건", "판매금액", "매출", "현금", "카드", "할인", "현금+카드"));
+        List<Integer> nm = new ArrayList<>(Arrays.asList(0, 1, 1, 1, 1, 1, 1, 1));
         if (hc) { hd.addAll(Arrays.asList("이익", "이익율")); nm.addAll(Arrays.asList(1, 3)); }
         hd.addAll(Arrays.asList("방문수", "객단가", "신규", "신규매출", "재방문", "재방문매출", "매입금액", "매입현금", "매입할인"));
         nm.addAll(Arrays.asList(1, 2, 1, 1, 1, 1, 1, 1, 1));
@@ -1056,7 +1178,7 @@ public class pos_stat_Controller extends pos_stat_Base {
         List<List<Object>> rows = new ArrayList<>();
         for (Map.Entry<String, BigDecimal[]> e : day.entrySet()) {
             BigDecimal[] b = e.getValue();
-            List<Object> r = new ArrayList<>(Arrays.<Object>asList(e.getKey(), b[0], b[1], b[2], b[3], b[1].add(b[2])));
+            List<Object> r = new ArrayList<>(Arrays.<Object>asList(e.getKey(), b[13], b[14], b[0], b[1], b[2], b[3], b[1].add(b[2])));
             if (hc) {
                 BigDecimal pf = b[1].add(b[2]).subtract(b[4]);
                 r.add(pf);
