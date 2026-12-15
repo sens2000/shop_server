@@ -94,7 +94,7 @@
   .tot .li b.big2 { font-size: 18px; }
 </style>
 <script>
-  var CTX = "${ctx}", SHOPS = ${shopsJson};
+  var CTX = "${ctx}", CSRF = "${csrf}", SHOPS = ${shopsJson};
   var WHO = {id: "${fn:escapeXml(whoId)}", nm: "${fn:escapeXml(whoNm)}", kind: "${whoKind}"};
 </script>
 </head>
@@ -238,8 +238,56 @@
       if (d.alerts && d.alerts.length) {
         h += '<div class="card"><h3>알림</h3>' + d.alerts.map(function (a) { return '<div class="li"><span class="' + (a.lv === "red" ? "neg" : "") + '" style="color:' + (a.lv === "red" ? "var(--red)" : "var(--amber)") + '">' + esc(a.t) + "</span></div>"; }).join("") + "</div>";
       }
-      M.innerHTML = h;
+      M.innerHTML = '<div class="card" id="ai_c" style="border-left:4px solid var(--teal)"><h3 style="display:flex;justify-content:space-between;align-items:center">✦ AI 브리핑' +
+        '<button type="button" id="ai_re" style="border:0;background:#EEF2F7;border-radius:14px;padding:4px 10px;font-size:12px">다시 쓰기</button></h3><div id="ai_t" class="sub">AI 가 매출을 읽는 중…</div></div>' + h;
+      ai(my, false);
     }).catch(fail(M));
+  }
+  // AI 매출 브리핑 : 서버가 계산한 숫자로 AI 가 문장만.  설정이 없으면 칸을 숨김
+  function ai(my, again) {
+    if ($("ai_t")) $("ai_t").textContent = "AI 가 매출을 읽는 중…";
+    get("/stat/ai/brief.json", Object.assign({again: again ? "Y" : ""}, base())).then(function (j) {
+      if (my !== seq || !$("ai_c")) return;
+      if (j.off) { $("ai_c").remove(); return; }
+      $("ai_t").style.color = "var(--ink)"; $("ai_t").style.fontSize = "15px"; $("ai_t").style.lineHeight = "1.6";
+      $("ai_t").textContent = j.text;
+      $("ai_t").insertAdjacentHTML("beforeend", (j.alerts || []).map(function (a) {
+        return '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;font-size:13px;background:' + (a.lv === "red" ? "#FDE8E8;color:var(--red)" : "#FEF3C7;color:#92400E") + '">' + (a.lv === "red" ? "⚠ " : "• ") + esc(a.t) + "</div>";
+      }).join("") + '<div class="sub" style="margin-top:6px">' + esc(j.at) + ' 기준 · AI 가 쓴 글이니 숫자는 아래 표로 확인하세요 · <a href="#" id="ai_cf" style="color:var(--pri)">아침 알림톡 받기</a></div>');
+      $("ai_cf").onclick = function (e) { e.preventDefault(); briefConf(); };
+    }).catch(function (e) { if (my === seq && $("ai_t")) $("ai_t").textContent = e && e.message ? e.message : "AI 브리핑을 못 했습니다"; });
+    if ($("ai_re")) $("ai_re").onclick = function () { ai(seq, true); };
+  }
+
+  // 아침 매출 브리핑 알림톡 설정 (아래에서 올라오는 창)
+  function briefConf() {
+    var B = $("sh_body");
+    B.innerHTML = '<div class="busy">불러오는 중…</div>';
+    sheet(true);
+    get("/stat/ai/brief_conf.json", {}).then(function (c) {
+      B.innerHTML = "<h3>아침 매출 브리핑 알림톡</h3>" + '<div class="sub">매일 아침 ' + c.hour + '시쯤 어제 매출 브리핑 (주의할 점 포함) 을 카카오톡으로 받습니다.</div>' +
+        '<label style="display:flex;gap:8px;align-items:center;margin:14px 0 8px;font-size:15px"><input type="checkbox" id="bf_yn" style="width:22px;height:22px"' + (c.yn === "Y" ? " checked" : "") + "> 받기</label>" +
+        '<input id="bf_hp" inputmode="numeric" placeholder="휴대폰 010-0000-0000" value="' + esc(c.hp || "") + '" style="width:100%;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px">' +
+        (!c.kko ? '<div class="sub" style="color:var(--amber);margin-top:6px">' + (c.company ? "본사 서버에 회사 카카오 채널 키가 없어 아직 보낼 수 없습니다." : "이 매장은 카카오 채널이 없어 보낼 수 없습니다. 본사에 채널 연결을 요청하세요.") + "</div>" : '<div class="sub" style="margin-top:6px">' + (c.company ? "센스정보통신 채널로 갑니다." : "매장 카카오 채널로 가고, 알림톡 1건이 빠집니다.") + "</div>") +
+        '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" id="bf_save" class="more" style="margin:0;background:var(--navy);color:#fff;border:0">저장</button>' +
+        '<button type="button" id="bf_test" class="more" style="margin:0">지금 시험 보내기</button></div><div class="sub" id="bf_msg" style="margin-top:8px"></div>';
+      $("bf_save").onclick = function () {
+        post("/stat/ai/brief_conf", {yn: $("bf_yn").checked ? "Y" : "N", hp: $("bf_hp").value}).then(function () { $("bf_msg").textContent = $("bf_yn").checked ? "저장했습니다. 내일 아침부터 보냅니다." : "받지 않도록 저장했습니다."; })
+          .catch(function (e) { $("bf_msg").textContent = e.message; });
+      };
+      $("bf_test").onclick = function () {
+        $("bf_msg").textContent = "어제 브리핑을 만들어 보내는 중…";
+        post("/stat/ai/brief_test", {hp: $("bf_hp").value}).then(function (r) { $("bf_msg").textContent = "결과 : " + r.msg; }).catch(function (e) { $("bf_msg").textContent = e.message; });
+      };
+    }).catch(fail(B));
+  }
+  function post(url, p) {
+    var b = new URLSearchParams();
+    for (var k in p) if (p[k] !== undefined && p[k] !== null) b.append(k, p[k]);
+    return fetch(CTX + url, {method: "POST", credentials: "same-origin", headers: {"X-CSRF": CSRF}, body: b}).then(function (r) {
+      if (r.status === 401) { location.href = CTX + "/stat/login?next=m"; throw new Error("login"); }
+      return r.json().then(function (j) { if (!j.ok) { var e = new Error(j.err || "오류"); e.user = true; throw e; } return j; });
+    });
   }
 
   // ---------------------------------------------------------------- 영수건 : 목록 (최근 순) → 누르면 상세
@@ -271,7 +319,7 @@
     if (RC.rows.length >= 10000 && RC.shown >= RC.rows.length) L.insertAdjacentHTML("beforeend", '<div class="sub" style="text-align:center;padding:8px">최근 10,000건까지 보입니다. 기간을 줄여 보세요.</div>');
   }
   document.addEventListener("click", function (e) {
-    if (e.target.closest(".more")) { more(); return; }
+    if (e.target.closest(".more") && !e.target.closest("#sh")) { more(); return; }
     var rc = e.target.closest(".rc");
     if (rc && S.tab === "rcpt") {
       var r = RC.rows[+rc.getAttribute("data-i")], key = String(r[2]), shop = RC.shop, no = key, k = key.indexOf(" · ");

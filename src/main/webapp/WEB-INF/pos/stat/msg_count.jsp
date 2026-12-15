@@ -12,7 +12,9 @@
       <div class="grid3"><label class="fl">알림톡 한도<input class="in" id="at_lim" inputmode="numeric"></label><label class="fl">브랜드 한도<input class="in" id="bm_lim" inputmode="numeric"></label><label class="fl">문자 한도<input class="in" id="sm_lim" inputmode="numeric"></label></div>
       <div class="grid2" style="grid-template-columns:repeat(4,minmax(0,1fr))"><label class="fl">알림톡 단가<input class="in" id="at_price" inputmode="decimal"></label><label class="fl">브랜드 단가<input class="in" id="bm_price" inputmode="decimal"></label>
         <label class="fl">단문 단가<input class="in" id="sms_price" inputmode="decimal"></label><label class="fl">장문 단가<input class="in" id="lms_price" inputmode="decimal"></label></div>
-      <div class="grid3"><label class="fl">카카오 발신 프로필 키<span style="display:flex;gap:6px"><input class="in" id="sender_key" style="flex:1;min-width:0"><button type="button" class="btn sm" id="k_get">가져오기</button></span></label><label class="fl">문자 보내는 번호<input class="in" id="sender_tel" placeholder="02-0000-0000"></label><label class="fl">무료 수신거부 번호<input class="in" id="optout_tel" placeholder="080-000-0000"></label></div>
+      <div class="grid3"><label class="fl">카카오 발신 프로필 키<span style="display:flex;gap:6px"><input class="in" id="sender_key" style="flex:1;min-width:0"><button type="button" class="btn sm" id="k_get">가져오기</button></span></label><label class="fl">문자 보내는 번호 (기본)<input class="in" id="sender_tel" placeholder="02-0000-0000"></label><label class="fl">무료 수신거부 번호<input class="in" id="optout_tel" placeholder="080-000-0000"></label></div>
+      <label class="fl">더 쓸 발신번호 (여러 개면 쉼표로, 보내기 화면에서 골라 씀)<input class="in" id="sender_tels" placeholder="02-1111-2222, 010-1234-5678"></label>
+      <span class="note">발신번호는 문자 업체에 미리 등록된 번호만 보낼 수 있습니다 (발신번호 사전등록제).</span>
       <div style="display:flex;gap:16px;flex-wrap:wrap"><label class="chk"><input type="radio" name="pay_mode" value="W"> 충전금에서 빼기</label><label class="chk"><input type="radio" name="pay_mode" value="B"> 월말 유지보수비에 합쳐 청구</label></div>
       <label class="chk"><input type="checkbox" id="warn80_yn"> 한도의 80% 가 되면 알림</label>
       <label class="chk"><input type="checkbox" id="over_yn"> 한도 넘어도 보내기 (넘은 만큼 다음 달 청구)</label>
@@ -71,14 +73,12 @@
     j.shops.forEach(function (s) { if (St.num(s.A) >= St.num(s.limA) || St.num(s.B) >= St.num(s.limB) || St.num(s.S) >= St.num(s.limS)) full++; if (s.payMode === "W" && St.num(s.wallet) < 5000) low++; });
     St.$("kpis").innerHTML =
       St.kpi("보낸 건수 (" + j.month + ")", St.won(j.tot[0] + j.tot[1] + j.tot[2]) + "건", "알림톡 " + St.won(j.tot[0]) + " · 브랜드 " + St.won(j.tot[1]) + " · 문자 " + St.won(j.tot[2]), "c-blue") +
-      St.kpi("비용", "약 " + St.won(j.cost) + "원", "") +
-      St.kpi("충전금 5천원 아래", low + "곳", "충전금에서 빼는 매장 중", low ? "c-amber" : "") +
       St.kpi("한도 다 쓴 매장", full + "곳", "", full ? "c-red" : "");
-    St.table("shops", [{t: "매장", n: 0}, {t: "알림톡 (이번 달 / 한도)", n: "h"}, {t: "브랜드 메시지", n: "h"}, {t: "문자", n: "h"}, {t: "비용", n: 1}, {t: "충전금 남음", n: "h"}],
-      j.shops.map(function (s) { return [s.nm || s.no, meter(s.A, s.limA), meter(s.B, s.limB), meter(s.S, s.limS), s.cost, s.payMode === "B" ? '<span class="c-mute">월말 청구</span>' : '<b class="' + (St.num(s.wallet) < 5000 ? "c-red" : "") + '">' + St.won(s.wallet) + "</b>"]; }),
+    St.table("shops", [{t: "매장", n: 0}, {t: "알림톡 (이번 달 / 한도)", n: "h"}, {t: "브랜드 메시지", n: "h"}, {t: "문자", n: "h"}, {t: "충전금 남음", n: "h"}],
+      j.shops.map(function (s) { return [s.nm || s.no, meter(s.A, s.limA), meter(s.B, s.limB), meter(s.S, s.limS), s.payMode === "B" ? '<span class="c-mute">월말 청구</span>' : '<b class="' + (St.num(s.wallet) < 5000 ? "c-red" : "") + '">' + St.won(s.wallet) + "</b>"]; }),
       {click: hq ? function (r, i) { load(j.shops[i].no); } : null});
-    St.$("b_xls").onclick = function () { St.csv("메시지건수_" + j.month, [{t: "매장"}, {t: "알림톡"}, {t: "알림톡 한도"}, {t: "브랜드"}, {t: "브랜드 한도"}, {t: "문자"}, {t: "문자 한도"}, {t: "비용"}, {t: "충전금"}],
-      j.shops.map(function (s) { return [s.nm, s.A, s.limA, s.B, s.limB, s.S, s.limS, s.cost, s.wallet]; })); };
+    St.$("b_xls").onclick = function () { St.csv("메시지건수_" + j.month, [{t: "매장"}, {t: "알림톡"}, {t: "알림톡 한도"}, {t: "브랜드"}, {t: "브랜드 한도"}, {t: "문자"}, {t: "문자 한도"}, {t: "충전금"}],
+      j.shops.map(function (s) { return [s.nm, s.A, s.limA, s.B, s.limB, s.S, s.limS, s.wallet]; })); };
     var KD = {C: "충전", U: "사용", R: "돌려줌", A: "조정"};
     St.table("logs", [{t: "날짜", n: 0}, {t: "매장", n: 0}, {t: "구분", n: 0}, {t: "금액", n: 2}, {t: "남은 충전금", n: 2}, {t: "메모", n: 0}], j.logs.map(function (l) { return [l.dt, l.shop, KD[l.kind] || l.kind, l.amt, l.bal, l.memo]; }), {total: false, empty: "기록이 없습니다"});
     St.bars("g_mon", j.months.map(function (r) { return r[0].slice(2); }), [{v: j.months.map(function (r) { return r[1]; }), name: "알림톡", c: "#EAB308"}, {v: j.months.map(function (r) { return r[2]; }), name: "브랜드", c: "#1E5AA8"},
@@ -90,7 +90,7 @@
       St.$("hqrow").style.display = "";
       var c = j.conf || {};
       St.$("c_shop").value = c.shop_no === "*" && j.confShop ? j.confShop : (c.shop_no || "*");
-      ["at_lim", "bm_lim", "sm_lim", "at_price", "bm_price", "sms_price", "lms_price", "sender_key", "sender_tel", "optout_tel"].forEach(function (k) { St.$(k).value = c[k] == null ? "" : c[k]; });
+      ["at_lim", "bm_lim", "sm_lim", "at_price", "bm_price", "sms_price", "lms_price", "sender_key", "sender_tel", "sender_tels", "optout_tel"].forEach(function (k) { St.$(k).value = c[k] == null ? "" : c[k]; });
       document.querySelectorAll('input[name="pay_mode"]').forEach(function (r) { r.checked = r.value === (c.pay_mode || "W"); });
       St.$("warn80_yn").checked = c.warn80_yn !== "N"; St.$("over_yn").checked = c.over_yn === "Y";
       St.table("tpls", [{t: "이름", n: 0}, {t: "코드", n: 0}, {t: "매장", n: 0}, {t: "내용", n: 0}], (j.tpls || []).map(function (t) { return [t.nm, t.code || "", t.shop === "*" ? "모든 매장" : t.shop, t.body.replace(/\n/g, " ").slice(0, 30)]; }),
@@ -119,7 +119,7 @@
   St.$("c_save").onclick = function () {
     var p = {shop: St.$("c_shop").value, pay_mode: (document.querySelector('input[name="pay_mode"]:checked') || {}).value || "W",
       warn80_yn: St.$("warn80_yn").checked ? "Y" : "N", over_yn: St.$("over_yn").checked ? "Y" : "N"};
-    ["at_lim", "bm_lim", "sm_lim", "at_price", "bm_price", "sms_price", "lms_price", "sender_key", "sender_tel", "optout_tel"].forEach(function (k) { p[k] = St.$(k).value; });
+    ["at_lim", "bm_lim", "sm_lim", "at_price", "bm_price", "sms_price", "lms_price", "sender_key", "sender_tel", "sender_tels", "optout_tel"].forEach(function (k) { p[k] = St.$(k).value; });
     St.post("/stat/msg/conf", p).then(function () { St.toast("저장했습니다"); load(p.shop === "*" ? "" : p.shop); }).catch(St.fail());
   };
   St.$("c_charge").onclick = function () { if (St.$("c_shop").value !== "*") St.$("ch_shop").value = St.$("c_shop").value; St.dlg("dlg_charge"); };

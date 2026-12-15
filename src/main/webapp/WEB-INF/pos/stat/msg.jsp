@@ -6,6 +6,7 @@
   <section class="panel"><div class="hd"><h2><span class="step">1</span>받을 회원</h2></div>
     <label class="fl">매장<select class="in" id="shop"></select></label>
     <div class="fl">빠른 대상<div class="chips" id="quick"></div></div>
+    <div id="rbbox" style="display:none;margin:6px 0 2px;padding:8px 10px;border-radius:8px;background:#FFF8E6;font-size:13px"></div>
     <div class="grid2">
       <label class="fl">마지막 구매<select class="in" id="rec"><option value="0">전체</option><option value="1">30일 안</option><option value="2">31~60일</option><option value="3">61~90일</option>
         <option value="7">91일 넘게 지남</option><option value="4">91~180일</option><option value="5">180일 넘게</option><option value="6">산 적 없음</option></select></label>
@@ -24,10 +25,11 @@
     <div class="alert" id="hint"></div>
     <label class="fl" id="l_tpl"><span id="tpl_lbl">문구</span><select class="in" id="tpl"></select></label>
     <label class="fl">제목 (내 기록용)<input class="in" id="title" maxlength="50" placeholder="예: 겨울 세일 · 휴면 회원"></label>
-    <label class="fl">내용<textarea class="in" id="body" rows="7" maxlength="900"></textarea></label>
+    <label class="fl"><span style="display:flex;justify-content:space-between;align-items:center">내용<button type="button" class="btn sm" id="b_ai" style="display:none">✦ AI 문구 만들기</button></span><textarea class="in" id="body" rows="7" maxlength="900"></textarea></label>
     <div class="vars" id="vars"></div>
     <div style="display:flex;justify-content:space-between;font-size:13px;color:#64748B"><span id="adnote"></span><span id="len"></span></div>
-    <label class="chk" id="l_adS"><input type="checkbox" id="adS" checked> 광고 문자 (할인 · 행사 · 신상품 안내는 광고)</label>
+    <label class="fl" id="l_from" style="display:none">보내는 번호 (문자)<select class="in" id="from"></select></label>
+    <label class="chk" id="l_adS"><input type="checkbox" id="adS"> 광고 문자 (할인 · 행사 · 신상품 안내는 광고)</label>
     <div class="grid2" id="btnrow"><label class="fl">버튼 이름<input class="in" id="btn_nm" maxlength="14" placeholder="예: 쿠폰 받기"></label><label class="fl">버튼 주소<input class="in" id="btn_url" placeholder="https://"></label></div>
     <label class="chk" id="l_fb"><input type="checkbox" id="fb" checked> 카카오톡으로 못 받으면 문자로 대신 보내기</label>
     <fieldset style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px"><legend class="fl" style="margin-bottom:6px">보내는 시각</legend>
@@ -50,6 +52,15 @@
   <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><span class="note" id="ls_note" style="flex:1"></span>
     <button type="button" class="btn pri" id="ls_use">고른 0명에게 보내기</button><button type="button" class="btn" onclick="St.dlg('dlg_list', false)">닫기</button></div>
 </div></div>
+<div class="dlg" id="dlg_ai"><div style="max-width:680px;width:96%"><h3 style="margin:0">AI 문구 만들기</h3>
+  <span class="note" id="ai_who"></span>
+  <label class="fl">무엇을 알릴까요? (행사 · 혜택 · 기간 · 상품을 적어 주세요.  적은 것만 씁니다)<textarea class="in" id="ai_what" rows="3" maxlength="500" placeholder="예: 겨울 세일 전 품목 20%, 12월 20일까지.  구매 고객 샘플 증정"></textarea></label>
+  <div class="fl">말투<div class="chips" id="ai_tone"></div></div>
+  <label class="chk" id="l_ai90"><input type="checkbox" id="ai90" checked> 단문으로 짧게 (90바이트, 한글 약 40자)</label>
+  <div style="display:flex;gap:8px"><button type="button" class="btn pri" id="ai_go" style="flex:1">문구 3개 만들기</button><button type="button" class="btn" onclick="St.dlg('dlg_ai', false)">닫기</button></div>
+  <div id="ai_out" style="display:flex;flex-direction:column;gap:10px"></div>
+  <span class="note">AI 가 쓴 초안입니다. 혜택 · 날짜가 맞는지 꼭 확인하고 고쳐서 보내세요.  (광고) · 수신거부 문구는 보낼 때 자동으로 붙습니다.</span>
+</div></div>
 <section class="panel"><div class="hd"><h2>지켜야 할 것 (자동으로 막음)</h2></div>
   <ul class="note" style="margin:0;padding-left:18px">
     <li>알림톡은 카카오가 승인한 <b>정보성 템플릿</b>만 (포인트 · 예약 · 적립 안내). 광고 문구는 넣을 수 없습니다.</li>
@@ -60,7 +71,7 @@
 <script>
 (function () {
   var qs = new URLSearchParams(location.search);
-  var kind = "B", T = null, tpls = [], VARS = ["이름", "매장", "포인트", "등급"].map(function (v) { return "#" + "{" + v + "}"; });
+  var kind = "B", T = null, tpls = [], RB = "N", VARS = ["이름", "매장", "포인트", "등급", "상품", "전화"].map(function (v) { return "#" + "{" + v + "}"; });
   var canSend = WHO.kind === "H" || WHO.dl;
   var HINT = {
     A: ["blue", "알림톡 : 정보 안내만 됩니다 (광고 X). 카카오가 승인한 템플릿을 골라 그대로 보냅니다. 채널 친구가 아니어도 받습니다."],
@@ -77,6 +88,7 @@
   St.chips("quick", QUICK, "", function (v) {
     ["rec", "age", "birth", "newd", "foreign", "grade"].forEach(function (k) { St.$(k).value = St.$(k).options[0].value; });
     St.$("minpt").value = "";
+    RB = "N";
     if (v === "q91") St.$("rec").value = "7";
     if (v === "qbm") St.$("birth").value = "M";
     if (v === "qbn") St.$("birth").value = "N";
@@ -88,8 +100,34 @@
     var p = {shop: sh.value, kind: kind, ad: kind === "S" && !St.$("adS").checked ? "N" : "Y"};
     ["rec", "grade", "age", "birth", "newd", "foreign"].forEach(function (k) { p[k] = St.$(k).value; });
     p.minpt = St.$("minpt").value.replace(/\D/g, "");
+    if (RB === "Y") p.rebuy = "Y";
     return p;
   }
+  // 재구매 시기 알림 (본사 환경설정에서 켠 매장만)
+  var RB_OPEN = false, RB_BODY = "#" + "{이름}님, #" + "{상품} 다 쓰실 때예요. 들러 주세요";
+  function rbBox(r) {
+    var bx = St.$("rbbox");
+    if (!r || !r.on) { bx.style.display = "none"; if (RB === "Y") { RB = "N"; } return; }
+    bx.style.display = "";
+    bx.innerHTML = '<b>재구매 시기</b> 오늘 대상 <b class="c-blue">' + St.won(r.cnt) + "명</b>" + (r.sent ? ' <span class="c-mute">(보냄 ' + St.won(r.sent) + "명)</span>" : "") +
+      ' <span class="c-mute">· ' + (r.mode === "A" ? "자동 발송 매장 (매일 " + St.esc(r.hour) + "시쯤)" : "목록 확인 후 발송") + "</span> " +
+      (RB === "Y" ? '<button type="button" class="btn sm pri" id="b_rblist">재구매 명단 보기</button> <button type="button" class="btn sm" id="b_rboff">재구매 대상 해제</button>' : '<button type="button" class="btn sm pri" id="b_rbon"' + (r.cnt ? "" : " disabled") + ">재구매 대상 보기</button>") +
+      '<div class="c-mute" style="font-size:12px;margin-top:4px">다 떨어질 때가 된 상품이 있는 회원 (평소 다시 사던 주기).  문구에 #' + "{상품} 을 넣으면 회원마다 그 상품 이름이 들어감.  한 번 알린 상품은 30일 동안 다시 안 나옴.</div>";
+    if (St.$("b_rbon")) St.$("b_rbon").onclick = function () {
+      ["rec", "age", "birth", "newd", "foreign", "grade"].forEach(function (k) { St.$(k).value = St.$(k).options[0].value; });
+      St.$("minpt").value = "";
+      RB = "Y"; PICK = null; drawPick();
+      if (kind === "A") setKind("S");
+      St.$("adS").checked = true;   // 재구매 안내는 광고 (수신거부 번호 필요)
+      if (!St.$("body").value.trim()) St.$("body").value = RB_BODY;
+      RB_OPEN = true;
+      count();
+    };
+    if (St.$("b_rblist")) St.$("b_rblist").onclick = function () { showList(); };
+    if (St.$("b_rboff")) St.$("b_rboff").onclick = function () { RB = "N"; PICK = null; drawPick(); count(); };
+  }
+  // 발신번호 고르기 : 번호가 2개 넘고 문자로 (또는 카톡 못 받으면 문자로) 나갈 때
+  function fromVis() { St.$("l_from").style.display = T && (T.senderTels || []).length > 1 && (kind === "S" || St.$("fb").checked) ? "" : "none"; }
   function isAd() { return kind === "B" || (kind === "S" && St.$("adS").checked); }
   var tmr;
   function count() {
@@ -103,7 +141,14 @@
           g.innerHTML = '<option value="">전체</option>' + j.grades.map(function (x) { return '<option value="' + St.esc(x.cd) + '">' + St.esc(x.nm) + "</option>"; }).join("");
           g.value = gv;
         }
+        var fv = St.$("from").value;
+        if (!T || T.shop !== sh.value) fv = "";
         T = j; T.shop = sh.value; tpls = j.tpls;
+        var tl = j.senderTels || [];
+        St.$("from").innerHTML = tl.map(function (t, i) { return '<option value="' + St.esc(t) + '">' + St.esc(t) + (i === 0 ? " (기본)" : "") + "</option>"; }).join("");
+        if (fv && tl.indexOf(fv) >= 0) St.$("from").value = fv;
+        fromVis();
+        rbBox(j.rebuy);
         if (T.ips && kind !== "S") setKind("S");
         St.$("cnt").innerHTML = '<div class="ln"><span>조건에 맞는 회원</span><b>' + St.won(j.match) + "명</b></div>" +
           (isAd() ? '<div class="ln c-mute"><span>광고 동의 안 함</span><span>− ' + St.won(j.noad) + "</span></div>" : "") +
@@ -114,6 +159,7 @@
             (j.ipsRemain < -1e12 ? "확인 실패" : St.won(j.ipsRemain) + "건") + "</b></div>" +
             (/실패|없음/.test(j.ipsInfo || "") ? '<div class="ln c-red" style="font-size:12px"><span>' + St.esc(j.ipsInfo) + "</span></div>" : "") : "");
         if (St.$("b_list")) St.$("b_list").onclick = function (e) { e.preventDefault(); showList(); };
+        if (RB_OPEN) { RB_OPEN = false; if (RB === "Y") showList(); }   // [재구매 대상 보기] → 바로 명단
         fillTpl();
         preview();
       }).catch(St.fail(St.$("cnt"))).then(function () { St.busy(St.$("cnt"), 0); });
@@ -121,7 +167,7 @@
   }
   ["rec", "grade", "age", "birth", "newd", "foreign"].forEach(function (k) { St.$(k).onchange = count; });
   St.$("minpt").oninput = count;
-  sh.onchange = function () { T = null; PICK = null; drawPick(); count(); };
+  sh.onchange = function () { T = null; PICK = null; RB = "N"; drawPick(); count(); };
   // 종류
   document.querySelectorAll(".seg [data-k]").forEach(function (b) { b.onclick = function () { setKind(b.getAttribute("data-k")); }; });
   // 보낼 회원 명단 (같은 조건 또는 이름 · 휴대폰 찾기, 300명).  체크한 회원만 보내기 가능, 휴대폰 없음 · 광고 안 됨은 못 고름
@@ -135,17 +181,30 @@
   }
   function loadList() {
     var p = cond(); p.q = St.$("ls_q").value.trim();
-    St.$("ls_t").textContent = p.q ? "회원 찾기 : " + p.q : "보낼 회원 " + St.won(T ? T["final"] : 0) + "명";
+    St.$("ls_t").textContent = p.q ? "회원 찾기 : " + p.q : (RB === "Y" ? "재구매 시기 회원 " : "보낼 회원 ") + St.won(T ? T["final"] : 0) + "명";
     St.$("ls_body").innerHTML = '<div class="empty">불러오는 중...</div>';
     St.get("/stat/msg/target_list.json", p).then(function (r) {
       LS = r.rows;
-      St.$("ls_body").innerHTML = r.rows.length ? '<table class="t" style="width:100%"><thead><tr><th><input type="checkbox" id="ls_all" title="고를 수 있는 회원 모두"></th><th>회원번호</th><th>이름</th><th>휴대폰</th><th>등급</th><th style="text-align:right">포인트</th><th>마지막 구매</th><th>광고 동의</th></tr></thead><tbody>' +
+      St.$("ls_body").innerHTML = r.rows.length ? '<table class="t" style="width:100%"><thead><tr><th><input type="checkbox" id="ls_all" title="고를 수 있는 회원 모두"></th><th>회원번호</th><th>이름</th><th>휴대폰</th><th>등급</th><th style="text-align:right">포인트</th><th>마지막 구매</th>' + (RB === "Y" ? "<th>다 떨어질 상품</th>" : "") + '<th>광고 동의</th></tr></thead><tbody>' +
         r.rows.map(function (x, i) {
           return "<tr" + (x.can ? "" : ' style="color:#94A3B8"') + '><td><input type="checkbox" data-i="' + i + '"' + (x.can ? (SEL[x.no] ? " checked" : "") : " disabled") + ' title="' + St.esc(x.why || "") + '"></td><td>' + St.esc(x.no) + "</td><td>" + St.esc(x.nm) + "</td><td>" +
-            (x.can ? St.esc(x.hp) : St.esc(x.hp || "") + ' <span class="c-red" style="font-size:11px">' + St.esc(x.why) + "</span>") + "</td><td>" + St.esc(x.grade) + '</td><td style="text-align:right">' + St.won(x.pt) + "</td><td>" + St.esc(x.last || "-") + "</td><td>" + (x.mkt === "Y" ? "예" : "아니오") + "</td></tr>";
+            (x.can ? St.esc(x.hp) : St.esc(x.hp || "") + ' <span class="c-red" style="font-size:11px">' + St.esc(x.why) + "</span>") + "</td><td>" + St.esc(x.grade) + '</td><td style="text-align:right">' + St.won(x.pt) + "</td><td>" + St.esc(x.last || "-") + "</td>" + (RB === "Y" ? "<td>" + St.esc(x.rb || "") + (x.rbcd ? '<div style="font-size:12px;color:#1E5AA8">문자 : ' + St.esc(x.rbsms) +
+              ' <a href="#" class="rb_ed" data-cd="' + St.esc(x.rbcd) + '" data-nm="' + St.esc(x.rbsms) + '">✎ 고치기</a></div>' : "") + "</td>" : "") + "<td>" + (x.mkt === "Y" ? "예" : "아니오") + "</td></tr>";
         }).join("") + "</tbody></table>" : '<div class="empty">없습니다</div>';
       St.$("ls_body").querySelectorAll("input[data-i]").forEach(function (c) {
         c.onchange = function () { var x = LS[+c.getAttribute("data-i")]; if (c.checked) SEL[x.no] = {no: x.no, nm: x.nm}; else delete SEL[x.no]; selCnt(); };
+      });
+      // 문자에 들어갈 상품 이름 고치기 (매장 · 상품마다 저장, 다음에도 그 이름)
+      St.$("ls_body").querySelectorAll(".rb_ed").forEach(function (a) {
+        a.onclick = function (e) {
+          e.preventDefault();
+          var v = window.prompt("문자에 넣을 상품 이름 (짧게, 비우면 원래 이름)", a.getAttribute("data-nm"));
+          if (v === null) return;
+          St.post("/stat/msg/item_short", {shop: sh.value, cd: a.getAttribute("data-cd"), nm: v.trim()}).then(function (r) {
+            if (!r.ok) { alert(r.err || "저장 못 함"); return; }
+            loadList(); count();
+          }).catch(function (er) { alert(er && er.message ? er.message : "저장 못 함"); });
+        };
       });
       if (St.$("ls_all")) St.$("ls_all").onchange = function () {
         var on = this.checked;
@@ -186,9 +245,11 @@
     St.$("body").readOnly = k === "A";
     St.$("btn_nm").readOnly = St.$("btn_url").readOnly = k === "A";
     St.$("l_adS").style.display = k === "S" ? "" : "none";
+    fromVis();
     St.$("btnrow").style.display = k === "S" ? "none" : "";
     St.$("l_fb").style.display = k === "S" ? "none" : "";
     St.$("vars").style.display = k === "A" ? "none" : "";
+    St.$("b_ai").style.display = k === "A" ? "none" : "";   // AI 문구 : 문자 · 브랜드 메시지만 (알림톡은 승인 템플릿 그대로)
     if (k === "A") St.$("body").value = "";
     fillTpl();
     count();
@@ -216,8 +277,57 @@
     };
   });
   ["body", "btn_nm", "btn_url", "title"].forEach(function (k) { St.$(k).oninput = preview; });
+  // ---------------------------------------------------------------- AI 문구 만들기 (2026-12-13) : 초안 3개 → [이 문구 쓰기]
+  var AI_TONE = "기본";
+  St.$("ai_tone").innerHTML = ["기본", "친근하게", "정중하게", "짧고 간결하게"].map(function (t) { return '<a href="#" class="chip' + (t === AI_TONE ? " on" : "") + '" data-t="' + t + '">' + t + "</a>"; }).join("");
+  St.$("ai_tone").onclick = function (e) {
+    var a = e.target.closest("[data-t]"); if (!a) return; e.preventDefault(); AI_TONE = a.getAttribute("data-t");
+    St.$("ai_tone").querySelectorAll(".chip").forEach(function (x) { x.classList.toggle("on", x === a); });
+  };
+  function aiTarget() {
+    var t, lb = {rec: "마지막 구매", grade: "등급", age: "나이", birth: "생일", newd: "가입", foreign: ""};
+    t = [];
+    ["rec", "grade", "age", "birth", "newd", "foreign"].forEach(function (k) {
+      var s = St.$(k); if (s.selectedIndex > 0) t.push((lb[k] ? lb[k] + " " : "") + s.options[s.selectedIndex].text);
+    });
+    return (t.length ? t.join(", ") : "전체 회원") + (T ? " (약 " + St.won(PICK ? PICK.length : T["final"]) + "명)" : "");
+  }
+  St.$("b_ai").onclick = function () {
+    var ips = T && T.ips;
+    St.$("l_ai90").style.display = kind === "S" && !ips ? "" : "none";
+    St.$("ai_who").textContent = (kind === "B" ? "브랜드 메시지" : ips ? "문자 단문 (90바이트)" : "문자") + " · 받는 회원 : " + aiTarget();
+    St.$("ai_out").innerHTML = "";
+    St.dlg("dlg_ai", true);
+    St.$("ai_what").focus();
+  };
+  St.$("ai_go").onclick = function () {
+    var what = St.$("ai_what").value.trim();
+    if (what.length < 2) { St.toast("무엇을 알릴지 적어 주세요"); return; }
+    var b = this, s90 = kind === "S" && ((T && T.ips) || St.$("ai90").checked);
+    b.disabled = true; b.textContent = "만드는 중… (10초쯤)";
+    St.$("ai_out").innerHTML = "";
+    St.post("/stat/ai/msg.json", {shop: sh.value, kind: kind, what: what, target: aiTarget(), tone: AI_TONE === "기본" ? "" : AI_TONE, sms90: s90 ? "Y" : "N"}).then(function (j) {
+      St.$("ai_out").innerHTML = j.drafts.map(function (d, i) {
+        var over = kind === "S" && s90 && d.bytes > 90;
+        return '<div class="box" style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;font-size:13px"><b>' + St.esc(d.label) + "</b>" +
+          '<span class="' + (over ? "c-red" : "c-mute") + '">' + (kind === "S" ? St.won(d.bytes) + "바이트" + (over ? " (90 넘음)" : "") : St.won(d.body.length) + "자") + "</span></div>" +
+          '<div style="white-space:pre-wrap;font-size:14px;line-height:1.5">' + St.esc(d.body) + "</div>" +
+          '<button type="button" class="btn sm pri" data-i="' + i + '" style="align-self:flex-end">이 문구 쓰기</button></div>';
+      }).join("");
+      St.$("ai_out").querySelectorAll("button[data-i]").forEach(function (x) {
+        x.onclick = function () {
+          St.$("body").value = j.drafts[+x.getAttribute("data-i")].body;
+          St.$("tpl").value = "";
+          St.dlg("dlg_ai", false);
+          preview();
+          St.toast("문구를 넣었습니다. 확인하고 고쳐서 보내세요.");
+        };
+      });
+    }).catch(St.fail(St.$("ai_out"))).then(function () { b.disabled = false; b.textContent = "문구 3개 만들기"; });
+  };
   St.$("adS").onchange = count;
-  St.$("fb").onchange = preview;
+  St.$("from").onchange = preview;
+  St.$("fb").onchange = function () { fromVis(); preview(); };
   // 예약 시각 기본 : 내일 10시
   (function () { var d = new Date(); d.setDate(d.getDate() + 1); St.$("at").value = St.ymd(d) + "T10:00"; })();
   document.querySelectorAll('input[name="when"]').forEach(function (r) { r.onchange = preview; });
@@ -225,7 +335,7 @@
   function bytes(s) { var n = 0; for (var i = 0; i < s.length; i++) n += s.charCodeAt(i) > 127 ? 2 : 1; return n; }
   function filled() {
     var s = T && T.sample ? T.sample : {nm: "홍*동", pt: 12400, grade: "VIP"};
-    var b = St.$("body").value.split(VARS[0]).join(s.nm).split(VARS[1]).join(T ? T.shopNm : "매장").split(VARS[2]).join(St.won(s.pt)).split(VARS[3]).join(s.grade || "");
+    var b = St.$("body").value.split(VARS[0]).join(s.nm).split(VARS[1]).join(T ? T.shopNm : "매장").split(VARS[2]).join(St.won(s.pt)).split(VARS[3]).join(s.grade || "").split(VARS[4]).join(s.item || "수분 크림").split(VARS[5]).join(T && T.shopTel ? T.shopTel : "02-000-0000");
     if (isAd()) b = "(광고) " + (T ? T.shopNm : "매장") + "\n" + b + "\n\n무료수신거부 " + (T && T.optoutTel ? T.optoutTel : "080-000-0000");
     return b;
   }
@@ -233,7 +343,7 @@
     var b = filled(), sms = kind === "S", len = St.$("body").value.length;
     St.$("pv").style.background = sms ? "#E2E8F0" : "#B2C7DA";
     var head = kind === "A" ? '<div class="h">알림톡 도착</div>' : "", btn = !sms && St.$("btn_nm").value ? '<div class="k">' + St.esc(St.$("btn_nm").value) + "</div>" : "";
-    St.$("pv").innerHTML = '<span style="font-size:12px;color:#475569;text-align:center">' + (sms ? "문자 · " + St.esc(T && T.senderTel ? T.senderTel : "매장 번호") : "카카오톡 · " + St.esc(T ? T.shopNm : "매장") + " 채널") + "</span>" +
+    St.$("pv").innerHTML = '<span style="font-size:12px;color:#475569;text-align:center">' + (sms ? "문자 · " + St.esc(St.$("from").value || (T && T.senderTel ? T.senderTel : "매장 번호")) : "카카오톡 · " + St.esc(T ? T.shopNm : "매장") + " 채널") + "</span>" +
       '<div style="display:flex;gap:8px;align-items:flex-start"><span style="width:36px;height:36px;border-radius:12px;background:#1E5AA8;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none">' +
       St.esc((T ? T.shopNm : "매장").slice(0, 2)) + '</span><div class="bubble">' + head + '<div class="b">' + St.esc(sms ? "[Web발신]\n" + b : b) + "</div>" + btn + "</div></div>";
     St.$("pv_who").textContent = T && T.sample ? "보낼 회원 중 \"" + T.sample.nm + "\" 님 예시로 바꿔서 보여 줌" : "";
@@ -270,6 +380,7 @@
     p.tpl = St.$("tpl").value || 0; p.title = St.$("title").value; p.body = St.$("body").value;
     p.btn_nm = St.$("btn_nm").value; p.btn_url = St.$("btn_url").value; p.fb = St.$("fb").checked ? "Y" : "N";
     p.when = when === "at" ? St.$("at").value : ""; if (testHp) { p.test_hp = testHp; p.when = ""; }
+    if (St.$("from").value && St.$("l_from").style.display !== "none") p.from = St.$("from").value;
     if (PICK && !testHp) p.pick = PICK.map(function (x) { return x.no; }).join(",");
     return p;
   }

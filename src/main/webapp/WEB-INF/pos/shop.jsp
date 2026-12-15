@@ -144,6 +144,7 @@
       마지막 매출 수신 <b>${fn:replace(v.last_send_dt, 'T', ' ')}</b>
     </div>
     <a class="btn btn-outline-dark btn-sm mt-2" style="width:max-content" href="${ctx}/admin/report?type=daily&shop=${fn:escapeXml(no)}">이 매장 매출 보기</a>
+    <a class="btn btn-outline-danger btn-sm mt-2" style="width:max-content" href="${ctx}/admin/shop/purge?shop=${fn:escapeXml(no)}">자료 삭제 (날짜 이전 · 전체)</a>
   </div>
 </div>
 

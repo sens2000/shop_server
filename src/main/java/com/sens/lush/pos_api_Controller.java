@@ -45,7 +45,7 @@ public class pos_api_Controller {
     @Autowired @Qualifier("txSensdb") private TransactionTemplate tx;
 
     /** ipserver (Sybase, 문자 · 알림톡 건수 shop_tb · send_mst).  없으면 건수 기록만 안 함 */
-    @Autowired(required = false) @Qualifier("jdbcTemplate") private JdbcTemplate ips;
+    @Autowired(required = false) @Qualifier("jdbcIps") private JdbcTemplate ips;   // ipserver (MySQL, jdbc.url.ips)
 
     /** 동작 확인 : 브라우저에서 /api/ping */
     @GetMapping("/api/ping")
@@ -389,7 +389,8 @@ public class pos_api_Controller {
     // ------------------------------------------------------------ /api/grp_items
     // 그룹 대표 매장 제품 공유 : 그룹 아이디 (st_user.kind = 'G') 에 대표 매장 (rep_shop_no) 을 정하면
     //   그룹의 다른 매장은 대표 매장이 보낸 tb_item (sync_row) 을 받아 감.  지운 · 판매중지 제품은 퍼뜨리지 않음
-    //   {"since_dt":"…","since_key":"…","brand_ts":"…"} → role N 그룹 아님 / R 대표 / M 일반 (items · brands · next_dt · next_key · more · brand_ts)
+    //   {"since_dt":"…","since_key":"…","brand_ts":"…","pass_ts":"…"} → role N 그룹 아님 / R 대표 / M 일반 (items · brands · passes · next_dt · next_key · more · brand_ts · pass_ts)
+    //   passes : 대표 매장 회원권 종류 (tb_pass_kind) — 회원권 제품 (item_kind M) 을 팔 때 종류가 있어야 함 (2026-12-15)
     static String fld(Object o) {
         String v = o == null ? "" : String.valueOf(o);
         if ("null".equals(v)) v = "";
@@ -412,12 +413,25 @@ public class pos_api_Controller {
         String sinceDt = s(in, "since_dt"), sinceKey = s(in, "since_key"), brandTs = s(in, "brand_ts");
         if (!sinceDt.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) { sinceDt = "1970-01-01 00:00:00"; sinceKey = ""; }
         if (!brandTs.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) brandTs = "1970-01-01 00:00:00";
+        String passTs = s(in, "pass_ts");
+        if (!passTs.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")) passTs = "1970-01-01 00:00:00";
         // 브랜드 (바뀐 것)
         StringBuilder bs = new StringBuilder();
         for (Map<String, Object> r : jdbc.queryForList("SELECT data FROM sync_row WHERE shop_no = ? AND tbl = 'tb_brand' AND del_yn = 'N' AND upd_dt >= ?", rep, brandTs)) {
             Map<String, Object> d = PosJson.obj(String.valueOf(r.get("data")));
             if (bs.length() > 0) bs.append(RS);
             bs.append(fld(d.get("brand_cd"))).append(US).append(fld(d.get("brand_nm")));
+        }
+        // 회원권 종류 (바뀐 것) : 코드 · 이름 · 구분 · 횟수 · 가격 · 기간(월) · 순서 · 사용
+        StringBuilder ps = new StringBuilder();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT data FROM sync_row WHERE shop_no = ? AND tbl = 'tb_pass_kind' AND del_yn = 'N' AND upd_dt >= ?", rep, passTs)) {
+            Map<String, Object> d = PosJson.obj(String.valueOf(r.get("data")));
+            if (ps.length() > 0) ps.append(RS);
+            String[] pc = {"pass_cd", "pass_nm", "cat", "total_cnt", "price", "months", "sort_no", "use_yn"};
+            for (int i = 0; i < pc.length; i++) {
+                if (i > 0) ps.append(US);
+                ps.append(fld(d.get(pc[i])));
+            }
         }
         // 제품 (바뀐 순서, 1000 개씩)
         final int LIM = 1000;
@@ -438,7 +452,7 @@ public class pos_api_Controller {
             nextDt = String.valueOf(r.get("ud"));
             nextKey = String.valueOf(r.get("row_key"));
         }
-        return PosJson.map("ok", 1, "role", "M", "grp", grp, "rep", rep, "items", is.toString(), "brands", bs.toString(),
+        return PosJson.map("ok", 1, "role", "M", "grp", grp, "rep", rep, "items", is.toString(), "brands", bs.toString(), "passes", ps.toString(), "pass_ts", now,
                 "cnt", rows.size(), "next_dt", nextDt, "next_key", nextKey, "more", rows.size() >= LIM ? 1 : 0, "brand_ts", now);
     }
 

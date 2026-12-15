@@ -92,7 +92,7 @@
   St.$("b_reset").onclick = function () {
     var id = St.$("a_id").value;
     if (!confirm(id + " 의 비밀번호를 초기화할까요?")) return;
-    St.post("/stat/accounts/reset", {id: id}).then(function (r) { alert("임시 비밀번호 : " + r.tmp + "\n\n이 창을 닫으면 다시 볼 수 없습니다. 매장에 알려 주세요. 로그인하면 바로 바꾸게 됩니다."); load(); }).catch(St.fail());
+    St.post("/stat/accounts/reset", {id: id}).then(function (r) { alert("임시 비밀번호 : " + r.tmp + "\n\n매장에 알려 주세요. 로그인하면 바로 새 비밀번호로 바꾸게 됩니다."); load(); }).catch(St.fail());
   };
   St.$("b_unlock").onclick = function () { St.post("/stat/accounts/unlock", {id: St.$("a_id").value}).then(function () { St.toast("잠금을 풀었습니다"); load(); }).catch(St.fail()); };
   function logs(id) {

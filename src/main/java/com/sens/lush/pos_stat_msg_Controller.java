@@ -3,6 +3,7 @@ package com.sens.lush;
 import static com.sens.lush.util.PosConf.*;
 
 import com.sens.lush.util.PosJson;
+import com.sens.lush.util.PosRebuy;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  * 회원에게 알림톡 · 브랜드 메시지 · 문자 보내기 (/stat/msg), 보낸 내역, 건수 · 한도 · 충전금.
  *   kind : A 알림톡 (정보성, 승인 템플릿만) / B 브랜드 메시지 (광고) / S 문자 (광고 또는 정보)
  *   광고 : 광고 동의 회원만 · 수신거부 번호 빼고 · 앞에 (광고) 매장명, 끝에 무료 수신거부 번호 · 밤 9시 ~ 아침 8시는 다음 날 8시로 미룸.
+ *   재구매 시기 (2026-12-13) : 조건 rebuy=Y → 오늘 st_rebuy 대상 (안 보낸 회원), 문구 칸 #{상품}.  자동 발송 매장은 매일 rebuy.hour 시에 자동 (rebuyTick)
  *   실제 발송은 30초마다 도는 일꾼 (예약 시각이 된 것).  발송 업체는 설정 msg.provider — 정하기 전에는 TEST (실제로 안 보내고 성공으로 기록).
  */
 @Controller
@@ -42,10 +44,10 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
     static final String HP_OK = "m.hp REGEXP '^01[0-9]{8,9}$'";
     static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    /** 기존 문자 · 알림톡 (ipserver Sybase ns.senscom.kr:2639 = database.properties 의 jdbc.url → jdbcTemplate).
-     *  jdbcIps 는 MSSQL 이라 쓰지 않음 */
+    /** 기존 문자 · 알림톡 ipserver (MySQL, database.properties 의 jdbc.url.ips → jdbcIps, 2026-12-13 Sybase 에서 바꿈).
+     */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    @org.springframework.beans.factory.annotation.Qualifier("jdbcTemplate")
+    @org.springframework.beans.factory.annotation.Qualifier("jdbcIps")
     private org.springframework.jdbc.core.JdbcTemplate ips;
 
     // ================================================================== 받을 회원
@@ -69,14 +71,15 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         if ("M".equals(birth) || "N".equals(birth)) {
             LocalDate d = LocalDate.now(KST);
             if ("N".equals(birth)) d = d.plusMonths(1);
-            com.sens.lush.util.PosStat.lunarRefresh(jdbc);   // 음력 회원은 올해 양력 생일 (sol_md) 로
-            b.append(" AND LEFT(").append(com.sens.lush.util.PosStat.BMD).append(", 2) = ?");
+            b.append(" AND LEFT(m.birth_md, 2) = ?");
             args.add(String.format("%02d", d.getMonthValue()));
         }
         int minpt = num(nz(p.get("minpt")), 0);
         if (minpt > 0) { b.append(" AND m.point_bal >= ?"); args.add(minpt); }
         int newd = num(nz(p.get("newd")), 0);
         if (newd > 0) { b.append(" AND m.join_dt >= ?"); args.add(java.sql.Date.valueOf(LocalDate.now(KST).minusDays(newd))); }
+        if ("Y".equals(p.get("rebuy")) && PosRebuy.table(jdbc))
+            b.append(" AND EXISTS (SELECT 1 FROM st_rebuy r WHERE r.shop_no = m.shop_no AND r.mem_no = m.mem_no AND r.calc_dt = CURDATE() AND r.sent_dt IS NULL)");
         if ("Y".equals(p.get("foreign"))) b.append(" AND m.foreign_yn = 'Y'");
         else if ("N".equals(p.get("foreign"))) b.append(" AND m.foreign_yn = 'N'");
         return b.toString();
@@ -99,7 +102,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
 
     static Map<String, String> params(HttpServletRequest req) {
         Map<String, String> p = new HashMap<>();
-        for (String k : new String[]{"rec", "grade", "age", "birth", "minpt", "newd", "foreign"}) p.put(k, req.getParameter(k));
+        for (String k : new String[]{"rec", "grade", "age", "birth", "minpt", "newd", "foreign", "rebuy"}) p.put(k, req.getParameter(k));
         return p;
     }
 
@@ -121,12 +124,15 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
                     Long.class, a.toArray());
             long f = fin == null ? 0 : fin;
             // 미리보기용 회원 한 명 (이름 가림)
-            List<Map<String, Object>> s = jdbc.queryForList("SELECT m.mem_nm, m.point_bal, IFNULL(g.grade_nm, m.grade_cd) AS gnm FROM st_member m " +
+            List<Map<String, Object>> s = jdbc.queryForList("SELECT m.mem_no, m.mem_nm, m.point_bal, IFNULL(g.grade_nm, m.grade_cd) AS gnm FROM st_member m " +
                     "LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd" + wh + " AND " + HP_OK + " ORDER BY m.last_buy_dt DESC LIMIT 1", a.toArray());
             Map<String, Object> conf = conf(shop);
-            json(res, 200, PosJson.map("ok", 1, "match", match, "noad", noad, "nohpopt", match - noad - f, "final", f,
-                    "sample", s.isEmpty() ? null : PosJson.map("nm", maskNm(str(s.get(0).get("mem_nm"))), "pt", s.get(0).get("point_bal"), "grade", str(s.get(0).get("gnm"))),
-                    "shopNm", w.shopNm.get(shop), "optoutTel", str(conf.get("optout_tel")), "senderTel", str(conf.get("sender_tel")),
+            Map<String, Object> rb = rebuyInfo(shop);
+            Map<String, Object> smp = s.isEmpty() ? null : PosJson.map("nm", w.hq() || w.memDl ? str(s.get(0).get("mem_nm")) : maskNm(str(s.get(0).get("mem_nm"))), "pt", s.get(0).get("point_bal"), "grade", str(s.get(0).get("gnm")),
+                    "item", "Y".equals(req.getParameter("rebuy")) ? rebuyItem(shop, str(s.get(0).get("mem_no"))) : "수분 크림");
+            json(res, 200, PosJson.map("ok", 1, "rebuy", rb, "match", match, "noad", noad, "nohpopt", match - noad - f, "final", f,
+                    "sample", smp,
+                    "shopNm", w.shopNm.get(shop), "optoutTel", str(conf.get("optout_tel")), "shopTel", str(conf.get("shop_tel")), "senderTels", senderTels(conf), "senderTel", str(conf.get("sender_tel")),
                     "price", unitPrices(conf), "wallet", wallet(shop), "payMode", str(conf.get("pay_mode")), "remain", remain(shop, conf),
                     "ips", ips() ? 1 : 0, "ipsRemain", ips() ? ipsBalance(shop) : 0, "ipsInfo", ips() ? ipsInfo : "",
                     "grades", jdbc.queryForList("SELECT grade_cd AS cd, grade_nm AS nm FROM st_grade WHERE shop_no = ? ORDER BY sort_no DESC", shop),
@@ -156,7 +162,12 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             wh = cond(shop, params(req), a);
         }
         // 휴대폰 없음 · 광고 안 됨 회원도 보여 주되 고를 수 없게 (can = 0)
+        boolean rbq = "Y".equals(req.getParameter("rebuy")) && PosRebuy.table(jdbc);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT m.mem_no, m.mem_nm, m.hp, IFNULL(g.grade_nm, m.grade_cd) AS gnm, m.point_bal, " +
+                (rbq ? "(SELECT CONCAT(r.item_nm, IF(r.more > 0, CONCAT(' 외 ', r.more), ''), ' · ', r.ago, '일 전', IF(r.cyc > 0, CONCAT(' (보통 ', r.cyc, '일)'), '')) " +
+                        "FROM st_rebuy r WHERE r.shop_no = m.shop_no AND r.mem_no = m.mem_no AND r.calc_dt = CURDATE()) AS rb, " +
+                        "(SELECT r.item_cd FROM st_rebuy r WHERE r.shop_no = m.shop_no AND r.mem_no = m.mem_no AND r.calc_dt = CURDATE()) AS rbcd, " +
+                        "(SELECT r.item_nm FROM st_rebuy r WHERE r.shop_no = m.shop_no AND r.mem_no = m.mem_no AND r.calc_dt = CURDATE()) AS rbnm, " : "") +
                 "DATE_FORMAT(m.last_buy_dt, '%Y-%m-%d') AS last_buy, m.mkt_yn, CASE WHEN " + HP_OK + " THEN 1 ELSE 0 END AS hpok, " +
                 "CASE WHEN EXISTS (SELECT 1 FROM msg_optout o WHERE o.shop_no = m.shop_no AND o.hp = m.hp) THEN 1 ELSE 0 END AS optout FROM st_member m " +
                 "LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd" + wh +
@@ -166,7 +177,8 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             String nm = str(r.get("mem_nm")), hp = str(r.get("hp"));
             String why = lng(r.get("hpok")) == 0 ? "휴대폰 없음" : adv && !"Y".equals(r.get("mkt_yn")) ? "광고 동의 안 함" : adv && lng(r.get("optout")) == 1 ? "수신거부" : "";
             out.add(PosJson.map("no", str(r.get("mem_no")), "nm", full ? nm : maskNm(nm), "hp", full ? hp : maskHp(hp), "grade", str(r.get("gnm")),
-                    "pt", r.get("point_bal"), "last", str(r.get("last_buy")), "mkt", str(r.get("mkt_yn")), "can", why.isEmpty() ? 1 : 0, "why", why));
+                    "pt", r.get("point_bal"), "last", str(r.get("last_buy")), "mkt", str(r.get("mkt_yn")), "can", why.isEmpty() ? 1 : 0, "why", why, "rb", str(r.get("rb")),
+                    "rbcd", str(r.get("rbcd")), "rbsms", r.get("rbnm") == null ? "" : PosRebuy.itemLabel(r.get("rbnm"))));
         }
         logAct(w.id, "MSG", "보낼 명단 보기 " + shop + " " + out.size() + "명", req);
         json(res, 200, PosJson.map("ok", 1, "rows", out, "full", full ? 1 : 0));
@@ -178,7 +190,8 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
                      @RequestParam(value = "title", defaultValue = "") String title, @RequestParam(value = "body", defaultValue = "") String body,
                      @RequestParam(value = "btn_nm", defaultValue = "") String btnNm, @RequestParam(value = "btn_url", defaultValue = "") String btnUrl,
                      @RequestParam(value = "fb", defaultValue = "Y") String fb, @RequestParam(value = "when", defaultValue = "") String when,
-                     @RequestParam(value = "test_hp", defaultValue = "") String testHp, HttpServletRequest req, HttpServletResponse res) throws IOException {
+                     @RequestParam(value = "test_hp", defaultValue = "") String testHp, @RequestParam(value = "from", defaultValue = "") String from,
+                     HttpServletRequest req, HttpServletResponse res) throws IOException {
         Who w = api(req, res, true);
         if (w == null) return;
         if (!w.shops.contains(shop)) { json(res, 200, PosJson.map("ok", 0, "err", "매장을 골라 주세요")); return; }
@@ -187,6 +200,14 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         boolean adv = isAd(kind, ad);
         boolean test = !testHp.isEmpty();
         Map<String, Object> conf = conf(shop);
+        String fromTel = "";
+        if (!from.trim().isEmpty()) {   // 고른 발신번호 : 등록된 번호만
+            String fd = from.replaceAll("[^0-9]", "");
+            for (String t : senderTels(conf)) if (t.replaceAll("[^0-9]", "").equals(fd)) fromTel = fd;
+            if (fromTel.isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "등록되지 않은 발신번호입니다 (본사 [건수 관리] 에서 등록)")); return; }
+            conf.put("sender_tel", fromTel);
+        }
+        final String fFrom = fromTel;
         String shopNm = w.shopNm.get(shop);
         body = body.replace("\r\n", "\n").trim();
         btnNm = cut(clean(btnNm), 20);
@@ -213,7 +234,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             if (!hp.matches("01[0-9]{8,9}")) { json(res, 200, PosJson.map("ok", 0, "err", "시험 받을 휴대폰 번호를 확인해 주세요")); return; }
             tg = new ArrayList<>();
             Map<String, Object> one = new HashMap<>();
-            one.put("mem_no", null); one.put("mem_nm", "홍길동"); one.put("hp", hp); one.put("point_bal", new BigDecimal(12400)); one.put("gnm", "VIP");
+            one.put("mem_no", null); one.put("mem_nm", "홍길동"); one.put("hp", hp); one.put("point_bal", new BigDecimal(12400)); one.put("gnm", "VIP"); one.put("rb_item", "수분 크림");
             tg.add(one);
         } else {
             List<Object> a = new ArrayList<>();
@@ -227,7 +248,9 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             } else {
                 wh = cond(shop, params(req), a);
             }
-            tg = jdbc.queryForList("SELECT m.mem_no, m.mem_nm, m.hp, m.point_bal, IFNULL(g.grade_nm, m.grade_cd) AS gnm FROM st_member m " +
+            boolean rbj = (body.contains("#{상품}") || "Y".equals(req.getParameter("rebuy"))) && PosRebuy.table(jdbc);
+            tg = jdbc.queryForList("SELECT m.mem_no, m.mem_nm, m.hp, m.point_bal, IFNULL(g.grade_nm, m.grade_cd) AS gnm" +
+                    (rbj ? ", (SELECT r.item_nm FROM st_rebuy r WHERE r.shop_no = m.shop_no AND r.mem_no = m.mem_no AND r.calc_dt = CURDATE()) AS rb_item" : "") + " FROM st_member m " +
                     "LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd" + wh + " AND " + HP_OK +
                     (adv ? " AND m.mkt_yn = 'Y' AND NOT EXISTS (SELECT 1 FROM msg_optout o WHERE o.shop_no = m.shop_no AND o.hp = m.hp)" : "") + " LIMIT 50000", a.toArray());
             if (tg.isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "보낼 회원이 없습니다")); return; }
@@ -287,6 +310,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             return ps;
         }, kh);
         long job = kh.getKey().longValue();
+        if (!fFrom.isEmpty()) jdbc.update("UPDATE msg_job SET sender_tel = ? WHERE job_id = ?", fFrom, job);
         List<Object[]> rows = new ArrayList<>();
         int seq = 0;
         for (Map<String, Object> t : tg) {
@@ -294,6 +318,11 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             rows.add(new Object[]{job, ++seq, t.get("mem_no"), cut(str(t.get("mem_nm")), 40), str(t.get("hp")), cut(b, 1200)});
         }
         jdbc.batchUpdate("INSERT INTO msg_target (job_id, seq, mem_no, mem_nm, hp, body, result) VALUES (?,?,?,?,?,?,'W')", rows);
+        if (!test && (body.contains("#{상품}") || "Y".equals(req.getParameter("rebuy")))) {   // 재구매 알림 보낸 회원 표시 (30일 동안 같은 상품 다시 안 알림)
+            List<String> ms = new ArrayList<>();
+            for (Map<String, Object> t : tg) if (t.get("mem_no") != null) ms.add(str(t.get("mem_no")));
+            try { PosRebuy.markSent(jdbc, shop, ms); } catch (RuntimeException e) { log.warn("재구매 보낸 표시 실패 : " + e.getMessage()); }
+        }
         logAct(w.id, "MSG", "#" + job + " " + kind + " " + n + "명 " + fTitle, req);
         json(res, 200, PosJson.map("ok", 1, "job", job, "cnt", n, "at", at.format(DT), "moved", moved, "est", est.setScale(0, RoundingMode.UP)));
         wake();   // 바로 보내기는 바로, 예약은 (msg.worker.sec=0 일 때) 그 시각에 확인하도록 예약
@@ -303,6 +332,8 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
     static String fill(String body, Map<String, Object> t, String shopNm, boolean ad, Map<String, Object> conf) {
         String pt = String.format("%,d", lng(t.get("point_bal")));
         String b = body.replace("#{이름}", str(t.get("mem_nm"))).replace("#{매장}", nz(shopNm)).replace("#{포인트}", pt).replace("#{등급}", str(t.get("gnm")));
+        if (b.contains("#{전화}")) b = b.replace("#{전화}", str(conf.get("shop_tel")));
+        if (b.contains("#{상품}")) b = b.replace("#{상품}", PosRebuy.itemLabel(t.get("rb_item")));
         if (ad) b = "(광고) " + nz(shopNm) + "\n" + b + "\n\n무료수신거부 " + str(conf.get("optout_tel"));
         return b;
     }
@@ -313,14 +344,70 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
 
     // ================================================================== 설정 · 한도 · 충전금
     Map<String, Object> conf(String shop) {
+        telsCol();
         List<Map<String, Object>> c = jdbc.queryForList("SELECT * FROM msg_conf WHERE shop_no IN (?, '*') ORDER BY shop_no = '*'", shop);
         if (c.isEmpty()) {
             Map<String, Object> d = new HashMap<>();
             d.put("at_lim", 1000); d.put("bm_lim", 500); d.put("sm_lim", 300); d.put("at_price", 8); d.put("bm_price", 25); d.put("sms_price", 12); d.put("lms_price", 30);
             d.put("pay_mode", "W"); d.put("warn80_yn", "Y"); d.put("over_yn", "N");
+            d.put("shop_tel", shopTel(shop, d));
             return d;
         }
-        return c.get(0);
+        Map<String, Object> r = new HashMap<>(c.get(0));
+        r.put("shop_tel", shopTel(shop, r));
+        return r;
+    }
+
+    // ------------------------------------------------------------ 발신번호 여러 개 (2026-12-13)
+    //   msg_conf.sender_tel = 기본 번호,  msg_conf.sender_tels = 더 쓸 번호 (쉼표로).  본사가 [건수 관리] 에서 고침
+    //   보내기 화면에서 고른 번호는 msg_job.sender_tel 에 (없으면 기본 번호)
+    private volatile boolean telsOk = false;
+
+    void telsCol() {
+        if (telsOk) return;
+        try {
+            String[][] cols = {{"msg_conf", "sender_tels", "VARCHAR(300) NULL COMMENT '더 쓸 문자 발신번호 (쉼표로)'"}, {"msg_job", "sender_tel", "VARCHAR(20) NULL COMMENT '이 보내기에 쓴 발신번호'"}};
+            for (String[] c : cols) {
+                Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", Integer.class, c[0], c[1]);
+                if (n != null && n == 0) jdbc.execute("ALTER TABLE " + c[0] + " ADD COLUMN " + c[1] + " " + c[2]);
+            }
+            telsOk = true;
+        } catch (RuntimeException e) {
+            log.warn("발신번호 칸을 만들지 못함 : " + e.getMessage());
+        }
+    }
+
+    /** 쓸 수 있는 발신번호 (기본 먼저, 하이픈 넣어서, 겹친 것 빼고) */
+    static List<String> senderTels(Map<String, Object> conf) {
+        LinkedHashMap<String, String> m = new LinkedHashMap<>();
+        List<String> all = new ArrayList<>();
+        all.add(str(conf.get("sender_tel")));
+        all.addAll(Arrays.asList(str(conf.get("sender_tels")).split("[,;/\\s]+")));
+        for (String t : all) {
+            String d = t == null ? "" : t.replaceAll("[^0-9]", "");
+            if (d.length() >= 7 && !m.containsKey(d)) m.put(d, telFmt(d));
+        }
+        return new ArrayList<>(m.values());
+    }
+
+    /** 문구 칸 #{전화} : 매장 전화 (pos_shop.tel), 없으면 발신번호.  하이픈 넣어서 */
+    String shopTel(String shop, Map<String, Object> conf) {
+        String t = "";
+        try {
+            List<String> v = jdbc.queryForList("SELECT tel FROM pos_shop WHERE shop_no = ?", String.class, shop);
+            if (!v.isEmpty() && v.get(0) != null) t = v.get(0).trim();
+        } catch (RuntimeException ignored) { }
+        if (t.replaceAll("[^0-9]", "").length() < 7) t = str(conf.get("sender_tel"));
+        return telFmt(t);
+    }
+
+    static String telFmt(String s) {
+        String d = s == null ? "" : s.replaceAll("[^0-9]", "");
+        if (d.isEmpty()) return s == null ? "" : s.trim();
+        if (d.length() == 8 && (d.startsWith("15") || d.startsWith("16") || d.startsWith("18"))) return d.substring(0, 4) + "-" + d.substring(4);
+        if (d.startsWith("02") && (d.length() == 9 || d.length() == 10)) return "02-" + d.substring(2, d.length() - 4) + "-" + d.substring(d.length() - 4);
+        if (d.length() == 10 || d.length() == 11) return d.substring(0, 3) + "-" + d.substring(3, d.length() - 4) + "-" + d.substring(d.length() - 4);
+        return s.trim();
     }
 
     static BigDecimal[] prices(Map<String, Object> c) {
@@ -447,6 +534,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             return ps;
         }, kh);
         long nj = kh.getKey().longValue();
+        try { jdbc.update("UPDATE msg_job n JOIN msg_job o ON o.job_id = ? SET n.sender_tel = o.sender_tel WHERE n.job_id = ?", id, nj); } catch (RuntimeException ignored) { }
         List<Object[]> rows = new ArrayList<>();
         int seq = 0;
         for (Map<String, Object> t : f) rows.add(new Object[]{nj, ++seq, t.get("mem_no"), t.get("mem_nm"), t.get("hp"), t.get("body")});
@@ -556,6 +644,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
 
     @PostMapping("/stat/msg/conf")
     public void confSave(HttpServletRequest req, HttpServletResponse res) throws IOException {
+        telsCol();
         Who w = api(req, res, true);
         if (w == null) return;
         if (!w.hq()) { json(res, 403, PosJson.map("ok", 0, "err", "본사 아이디만 바꿀 수 있습니다")); return; }
@@ -574,6 +663,10 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             json(res, 200, PosJson.map("ok", 0, "err", e.getMessage()));
             return;
         }
+        // 더 쓸 발신번호 (쉼표로)
+        String more = String.join(",", senderTels(PosJson.map("sender_tel", "", "sender_tels", nz(req.getParameter("sender_tels")))));
+        try { jdbc.update("UPDATE msg_conf SET sender_tels = ? WHERE shop_no = ?", more.isEmpty() ? null : cut(more, 300), shop); }
+        catch (RuntimeException e) { log.warn("발신번호 목록 저장 실패 : " + e.getMessage()); }
         // 카카오 발신 프로필 키는 ipserver shop_list.kkokey 에 저장
         if (!"*".equals(shop) && ips != null) {
             String key = cut(clean(req.getParameter("sender_key")), 60);
@@ -680,6 +773,10 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         //   [보내기] 누를 때 바로 (wake), 예약 발송은 그 시각에 한 번, 500명씩 나눠 보내는 중이면 2초 뒤 이어서
         if (pollSec() > 0) ex.scheduleWithFixedDelay(this::tick, 40, pollSec(), TimeUnit.SECONDS);
         else ex.schedule(this::tick, 40, TimeUnit.SECONDS);   // 톰캣 시작 때 남은 예약 한 번 확인
+        // 재구매 시기 알림 자동 발송 (10분마다 확인, 매장마다 하루 한 번)
+        ex.scheduleWithFixedDelay(() -> {
+            try { rebuyTick(); } catch (Throwable e) { log.warn("재구매 알림 자동 발송 오류 : " + e); }
+        }, 3, 10, TimeUnit.MINUTES);
     }
 
     int pollSec() {
@@ -723,7 +820,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
     void tick() {
         synchronized (lock) {
             try {
-                List<Map<String, Object>> jobs = jdbc.queryForList("SELECT job_id, shop_no, kind, ad_yn, fb_yn, btn_nm, btn_url, title, send_at FROM msg_job " +
+                List<Map<String, Object>> jobs = jdbc.queryForList("SELECT job_id, shop_no, kind, ad_yn, fb_yn, btn_nm, btn_url, title, send_at, sender_tel FROM msg_job " +
                         "WHERE status IN ('R', 'S') AND send_at <= NOW() ORDER BY send_at LIMIT 5");
                 boolean more = false;
                 for (Map<String, Object> j : jobs) {
@@ -753,6 +850,7 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
         jdbc.update("UPDATE msg_job SET status = 'S' WHERE job_id = ? AND status = 'R'", id);
         String shop = str(j.get("shop_no")), kind = str(j.get("kind"));
         Map<String, Object> conf = conf(shop);
+        if (!str(j.get("sender_tel")).isEmpty()) conf.put("sender_tel", str(j.get("sender_tel")));   // 보낼 때 고른 발신번호
         BigDecimal[] pr = prices(conf);
         List<Map<String, Object>> tg = jdbc.queryForList("SELECT seq, hp, body, mem_no, mem_nm FROM msg_target WHERE job_id = ? AND result = 'W' ORDER BY seq LIMIT 500", id);
         boolean viaIps = ips();
@@ -883,5 +981,256 @@ public class pos_stat_msg_Controller extends pos_stat_Base implements Initializi
             return new String[]{"S".equals(kind) ? "M" : "K", "", "TEST-" + System.nanoTime()};
         }
         return new String[]{"F", "발송 업체 연결 전 (설정 msg.provider=" + p + ")", null};
+    }
+
+    // ================================================================== 재구매 시기 알림 (2026-12-13)
+    /** 문자에 쓸 짧은 상품 이름 저장 (빈 값 = 원래 이름으로) */
+    @PostMapping("/stat/msg/item_short")
+    public void itemShort(@RequestParam("shop") String shop, @RequestParam("cd") String cd, @RequestParam(value = "nm", defaultValue = "") String nm,
+                          HttpServletRequest req, HttpServletResponse res) throws IOException {
+        Who w = api(req, res, true);
+        if (w == null) return;
+        if (!w.shops.contains(shop) || cd.trim().isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "매장 · 상품을 확인해 주세요")); return; }
+        if (!w.hq() && !w.memDl) { json(res, 200, PosJson.map("ok", 0, "err", "이 아이디는 바꿀 수 없습니다")); return; }
+        PosRebuy.saveShort(jdbc, shop, cut(cd.trim(), 30), clean(nm));
+        logAct(w.id, "MSG", "문자용 상품 이름 " + shop + " " + cd + " → " + cut(clean(nm), 40), req);
+        json(res, 200, PosJson.map("ok", 1, "label", nm.trim().isEmpty() ? "" : PosRebuy.itemLabel(clean(nm))));
+    }
+
+    /** 화면용 : 이 매장 재구매 알림 사용 여부 · 방식 · 오늘 안 보낸 대상 수 (꺼져 있으면 on 0) */
+    Map<String, Object> rebuyInfo(String shop) {
+        try {
+            if (!PosRebuy.on(jdbc, shop)) return PosJson.map("on", 0);
+            PosRebuy.ensureToday(jdbc, shop);
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM st_rebuy WHERE shop_no = ? AND calc_dt = CURDATE() AND sent_dt IS NULL", Long.class, shop);
+            Long d = jdbc.queryForObject("SELECT COUNT(*) FROM st_rebuy WHERE shop_no = ? AND calc_dt = CURDATE() AND sent_dt IS NOT NULL", Long.class, shop);
+            return PosJson.map("on", 1, "mode", PosRebuy.mode(jdbc, shop), "cnt", n == null ? 0 : n, "sent", d == null ? 0 : d, "hour", get("rebuy.hour", "11"));
+        } catch (RuntimeException e) {
+            log.warn("재구매 대상 확인 실패 " + shop + " : " + e.getMessage());
+            return PosJson.map("on", 0);
+        }
+    }
+
+    String rebuyItem(String shop, String mem) {
+        List<String> v = jdbc.queryForList("SELECT item_nm FROM st_rebuy WHERE shop_no = ? AND mem_no = ? AND calc_dt = CURDATE()", String.class, shop, mem);
+        return PosRebuy.itemLabel(v.isEmpty() ? null : v.get(0));
+    }
+
+    int rebuyHour() {
+        try { return Math.max(8, Math.min(20, Integer.parseInt(get("rebuy.hour", "11").trim()))); } catch (NumberFormatException e) { return 11; }
+    }
+
+    /** 10분마다 : 자동 발송 매장 중 오늘 아직 안 보낸 매장 → 계산 · 보내기 (rebuy.on=N 이면 안 함) */
+    void rebuyTick() {
+        if ("N".equalsIgnoreCase(get("rebuy.on", "Y")) || !PosRebuy.table(jdbc)) return;
+        int h = LocalDateTime.now(KST).getHour();
+        if (h < rebuyHour() || h >= 20) return;
+        List<Map<String, Object>> shops = jdbc.queryForList("SELECT shop_no, shop_nm FROM pos_shop WHERE rebuy_yn = 'Y' AND rebuy_mode = 'A' AND status <> 'S' " +
+                "AND (rebuy_sent IS NULL OR rebuy_sent < CURDATE()) ORDER BY shop_no LIMIT 50");
+        for (Map<String, Object> sh : shops) {
+            String shop = str(sh.get("shop_no"));
+            // 먼저 오늘로 표시 (실패해도 오늘은 다시 안 함 : 같은 문자가 되풀이되지 않게)
+            jdbc.update("UPDATE pos_shop SET rebuy_sent = CURDATE() WHERE shop_no = ?", shop);
+            String r;
+            try { r = rebuyAuto(shop, str(sh.get("shop_nm"))); }
+            catch (RuntimeException e) { r = "오류 " + e.getMessage(); log.warn("재구매 자동 " + shop + " : " + e, e); }
+            logAct("AUTO", "MSG", "재구매 알림 자동 " + shop + " : " + r, null);
+            System.out.println("[" + LocalDateTime.now(KST).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")) + "] 재구매 알림 자동 " + shop + " : " + r);
+        }
+    }
+
+    /** 매장 하나 자동 발송 : 광고 문자 (광고 동의 · 수신거부 빼고).  결과 한 줄 */
+    String rebuyAuto(String shop, String shopNm) {
+        PosRebuy.ensureToday(jdbc, shop);
+        Map<String, Object> conf = conf(shop);
+        if (str(conf.get("optout_tel")).isEmpty()) return "수신거부 번호 (080) 가 없어 안 보냄";
+        if (ips() && str(conf.get("sender_tel")).replaceAll("[^0-9]", "").isEmpty()) return "발신번호가 없어 안 보냄";
+        // 문구 : 매장 (또는 공통) 문자 문구 '재구매 안내', 없으면 기본
+        List<String> tb = jdbc.queryForList("SELECT body FROM msg_tpl WHERE kind = 'S' AND use_yn = 'Y' AND tpl_nm = ? AND shop_no IN (?, '*') ORDER BY shop_no = '*' LIMIT 1",
+                String.class, PosRebuy.TPL_NAME, shop);
+        String body = tb.isEmpty() || str(tb.get(0)).trim().isEmpty() ? PosRebuy.DEFAULT_BODY : str(tb.get(0)).replace("\r\n", "\n").trim();
+        int max;
+        try { max = Math.max(1, Integer.parseInt(get("rebuy.auto_max", "300").trim())); } catch (NumberFormatException e) { max = 300; }
+        List<Map<String, Object>> tg = jdbc.queryForList("SELECT m.mem_no, m.mem_nm, m.hp, m.point_bal, IFNULL(g.grade_nm, m.grade_cd) AS gnm, r.item_nm AS rb_item " +
+                "FROM st_rebuy r JOIN st_member m ON m.shop_no = r.shop_no AND m.mem_no = r.mem_no LEFT JOIN st_grade g ON g.shop_no = m.shop_no AND g.grade_cd = m.grade_cd " +
+                "WHERE r.shop_no = ? AND r.calc_dt = CURDATE() AND r.sent_dt IS NULL AND m.dormant_yn = 'N' AND " + HP_OK + " AND m.mkt_yn = 'Y' " +
+                "AND NOT EXISTS (SELECT 1 FROM msg_optout o WHERE o.shop_no = m.shop_no AND o.hp = m.hp) ORDER BY r.ago DESC LIMIT " + max, shop);
+        if (tg.isEmpty()) return "보낼 회원 없음";
+        // 문자 만들기 (ipserver 는 단문 90바이트까지 : 넘으면 상품 이름을 줄이고, 그래도 넘으면 뺌)
+        List<Object[]> rows = new ArrayList<>();
+        List<String> mems = new ArrayList<>();
+        BigDecimal[] pr = prices(conf);
+        BigDecimal est = BigDecimal.ZERO;
+        int skip = 0;
+        for (Map<String, Object> t : tg) {
+            String b = fill(body, t, shopNm, true, conf);
+            if (ips() && bytes(b) > 90) {
+                String nm = PosRebuy.itemLabel(t.get("rb_item"));
+                while (bytes(b) > 90 && nm.length() > 4) {
+                    nm = nm.substring(0, nm.length() - 1);
+                    Map<String, Object> t2 = new HashMap<>(t);
+                    t2.put("rb_item", nm);
+                    b = fill(body, t2, shopNm, true, conf);
+                }
+                if (bytes(b) > 90) { Map<String, Object> t2 = new HashMap<>(t); t2.put("rb_item", "구매하신 상품"); b = fill(body.replace("#{상품}", "쓰시던 제품"), t2, shopNm, true, conf); }
+                if (bytes(b) > 90) { skip++; continue; }
+            }
+            est = est.add(bytes(b) > 90 ? pr[3] : pr[2]);
+            rows.add(new Object[]{null, rows.size() + 1, t.get("mem_no"), cut(str(t.get("mem_nm")), 40), str(t.get("hp")), cut(b, 1200)});
+            mems.add(str(t.get("mem_no")));
+        }
+        int n = rows.size();
+        if (n == 0) return "문자가 90바이트를 넘어 못 보냄 (문구 '재구매 안내' 를 짧게)";
+        // 한도 · 잔량 · 충전금
+        if (ips()) {
+            long bal = ipsBalance(shop);
+            if (bal == Long.MIN_VALUE) return "ipserver 연결 실패로 안 보냄";
+            if (n > bal) return "문자 잔량 모자람 (남은 " + Math.max(0, bal) + ", 보낼 " + n + ")";
+        } else {
+            long rem = remain(shop, conf).get("S");
+            if (n > rem && !"Y".equals(conf.get("over_yn"))) return "이번 달 문자 한도 넘음 (남은 " + Math.max(0, rem) + ", 보낼 " + n + ")";
+            if ("W".equals(conf.get("pay_mode")) && est.compareTo(wallet(shop)) > 0) return "충전금 모자람 (예상 " + est.setScale(0, RoundingMode.UP) + "원)";
+        }
+        LocalDateTime at = LocalDateTime.now(KST);
+        if (quiet(at)) at = at.getHour() >= 21 ? at.toLocalDate().plusDays(1).atTime(8, 0) : at.toLocalDate().atTime(8, 0);
+        final Timestamp fAt = Timestamp.valueOf(at);
+        final String fTitle = cut("재구매 알림 (자동) " + n + "명", 60), fBody = body;
+        KeyHolder kh = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement("INSERT INTO msg_job (shop_no, kind, ad_yn, tpl_id, title, body, btn_nm, btn_url, fb_yn, target_cnt, send_at, status, user_id, reg_dt) " +
+                    "VALUES (?,'S','Y',NULL,?,?,NULL,NULL,'N',?,?,'R','AUTO',NOW())", java.sql.Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, shop); ps.setString(2, fTitle); ps.setString(3, fBody); ps.setInt(4, n); ps.setTimestamp(5, fAt);
+            return ps;
+        }, kh);
+        long job = kh.getKey().longValue();
+        for (Object[] r : rows) r[0] = job;
+        jdbc.batchUpdate("INSERT INTO msg_target (job_id, seq, mem_no, mem_nm, hp, body, result) VALUES (?,?,?,?,?,?,'W')", rows);
+        PosRebuy.markSent(jdbc, shop, mems);
+        wake();
+        return "#" + job + " " + n + "명" + (skip > 0 ? " (90바이트 넘어 " + skip + "명 뺌)" : "");
+    }
+
+    // ================================================================== POS 에서 회원 한 명에게 문자 (2026-12-14)
+    //   POST /api/sms_conf {shop_no, key}  → 매장명 · 발신번호들 (쉼표) · 수신거부 번호 · 단문 한도 · 남은 건수
+    //   POST /api/sms_send {shop_no, key, mem_no, mem_nm, hp, body, ad Y/N, from, user}
+    //     → msg_job (종류 S 문자, 한 명) 을 만들어 바로 보냄.  광고면 (광고) · 수신거부 자동, 밤 9시 ~ 아침 8시는 8시로 예약
+    //   매장당 하루 msg.pos_day_max (기본 300) 건까지
+    pos_api_Controller.Shop posAuth(Map<String, Object> in, HttpServletResponse res) throws IOException {
+        String who = "api:" + s(in, "shop_no");
+        if (AuthGuard.blockedMinutes(who) > 0) { json(res, 200, PosJson.map("ok", 0, "err", "잠시 뒤 다시 해 주세요")); return null; }
+        pos_api_Controller.Shop shop = pos_api_Controller.Shop.load(jdbc, s(in, "shop_no"));
+        if (shop == null || !same(shop.key, s(in, "key"))) {
+            AuthGuard.fail(who);
+            json(res, 200, PosJson.map("ok", 0, "err", "매장번호 또는 인증키가 맞지 않습니다"));
+            return null;
+        }
+        AuthGuard.ok(who);
+        if ("S".equals(shop.status)) { json(res, 200, PosJson.map("ok", 0, "err", "사용이 정지된 매장입니다. 본사에 문의하세요.")); return null; }
+        return shop;
+    }
+
+    String shopNmOf(String shop) {
+        List<String> v = jdbc.queryForList("SELECT shop_nm FROM pos_shop WHERE shop_no = ?", String.class, shop);
+        return v.isEmpty() || v.get(0) == null ? "" : v.get(0);
+    }
+
+    @PostMapping("/api/sms_conf")
+    public void posSmsConf(HttpServletRequest req, HttpServletResponse res) throws IOException {
+        try {
+            Map<String, Object> in = PosJson.obj(body(req, 8 * 1024));
+            pos_api_Controller.Shop shop = posAuth(in, res);
+            if (shop == null) return;
+            Map<String, Object> conf = conf(shop.no);
+            long left;
+            if (ips()) left = ipsBalance(shop.no);
+            else { Map<String, Long> r = remain(shop.no, conf); left = r.get("S") == null ? 0 : r.get("S"); }
+            json(res, 200, PosJson.map("ok", 1, "shop_nm", shopNmOf(shop.no), "tels", String.join(",", senderTels(conf)),
+                    "optout", str(conf.get("optout_tel")), "short_only", ips() ? "Y" : "N",
+                    "left", left == Long.MIN_VALUE ? "" : String.valueOf(Math.max(0, left)), "quiet", quiet(LocalDateTime.now(KST)) ? "Y" : "N"));
+        } catch (Exception e) {
+            log.error("sms_conf (pos)", e);
+            json(res, 200, PosJson.map("ok", 0, "err", "서버 오류 : " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/api/sms_send")
+    public void posSmsSend(HttpServletRequest req, HttpServletResponse res) throws IOException {
+        try {
+            Map<String, Object> in = PosJson.obj(body(req, 16 * 1024));
+            pos_api_Controller.Shop shop = posAuth(in, res);
+            if (shop == null) return;
+            String mem = s(in, "mem_no").trim(), nm = cut(s(in, "mem_nm").trim(), 40), user = cut(s(in, "user").trim(), 20);
+            String hp = s(in, "hp").replaceAll("[^0-9]", "");
+            String body = s(in, "body").replace("\r\n", "\n").trim();
+            boolean adv = "Y".equals(s(in, "ad"));
+            if (!hp.matches("01[0-9]{8,9}")) { json(res, 200, PosJson.map("ok", 0, "err", "휴대폰 번호가 맞지 않습니다")); return; }
+            if (body.isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "보낼 내용을 쓰세요")); return; }
+            if (body.length() > 1000) { json(res, 200, PosJson.map("ok", 0, "err", "내용이 너무 깁니다 (1000자까지)")); return; }
+            Map<String, Object> conf = conf(shop.no);
+            // 발신번호 : 고른 번호가 등록된 번호여야
+            String from = s(in, "from").replaceAll("[^0-9]", "");
+            if (!from.isEmpty()) {
+                boolean okf = false;
+                for (String t : senderTels(conf)) if (t.replaceAll("[^0-9]", "").equals(from)) okf = true;
+                if (!okf) { json(res, 200, PosJson.map("ok", 0, "err", "등록되지 않은 발신번호입니다 (본사 [건수 관리] 에서 등록)")); return; }
+            } else from = str(conf.get("sender_tel")).replaceAll("[^0-9]", "");
+            if (ips() && from.isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "발신번호가 없습니다 (본사 [건수 관리])")); return; }
+            // 광고 : 수신거부 번호 · 수신 동의 · 수신거부 목록
+            if (adv) {
+                if (str(conf.get("optout_tel")).isEmpty()) { json(res, 200, PosJson.map("ok", 0, "err", "광고 문자는 무료 수신거부 번호 (080) 가 있어야 합니다 (본사 [건수 관리])")); return; }
+                Integer no = jdbc.queryForObject("SELECT COUNT(*) FROM msg_optout WHERE shop_no = ? AND hp = ?", Integer.class, shop.no, hp);
+                if (no != null && no > 0) { json(res, 200, PosJson.map("ok", 0, "err", "수신거부한 번호라 광고 문자를 보낼 수 없습니다")); return; }
+                List<String> mk = mem.isEmpty() ? Collections.<String>emptyList()
+                        : jdbc.queryForList("SELECT mkt_yn FROM st_member WHERE shop_no = ? AND mem_no = ?", String.class, shop.no, mem);
+                if (!mk.isEmpty() && !"Y".equals(mk.get(0))) { json(res, 200, PosJson.map("ok", 0, "err", "광고 수신에 동의하지 않은 회원입니다")); return; }
+            }
+            // 하루 건수
+            int dayMax;
+            try { dayMax = Integer.parseInt(get("msg.pos_day_max", "300").trim()); } catch (NumberFormatException e) { dayMax = 300; }
+            Integer today = jdbc.queryForObject("SELECT COUNT(*) FROM msg_job WHERE shop_no = ? AND user_id LIKE 'POS:%' AND reg_dt >= CURDATE()", Integer.class, shop.no);
+            if (today != null && today >= dayMax) { json(res, 200, PosJson.map("ok", 0, "err", "오늘 POS 문자는 " + dayMax + "건까지입니다")); return; }
+            String shopNm = shopNmOf(shop.no);
+            Map<String, Object> t = new HashMap<>();
+            t.put("mem_nm", nm); t.put("point_bal", 0); t.put("gnm", "");
+            String b = fill(body, t, shopNm, adv, conf);
+            if (ips() && bytes(b) > 90) {
+                json(res, 200, PosJson.map("ok", 0, "err", "단문 90바이트를 넘습니다 (지금 " + bytes(b) + "바이트" + (adv ? ", (광고) · 수신거부 포함" : "") + ")"));
+                return;
+            }
+            // 잔량 · 한도 · 충전금
+            if (ips()) {
+                long bal = ipsBalance(shop.no);
+                if (bal == Long.MIN_VALUE) { json(res, 200, PosJson.map("ok", 0, "err", "문자 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.")); return; }
+                if (bal < 1) { json(res, 200, PosJson.map("ok", 0, "err", "문자 잔량이 없습니다. 충전해 주세요.")); return; }
+            } else {
+                long rem = remain(shop.no, conf).get("S");
+                if (rem < 1 && !"Y".equals(conf.get("over_yn"))) { json(res, 200, PosJson.map("ok", 0, "err", "이번 달 문자 한도를 다 썼습니다")); return; }
+                BigDecimal[] pr = prices(conf);
+                if ("W".equals(conf.get("pay_mode")) && (bytes(b) > 90 ? pr[3] : pr[2]).compareTo(wallet(shop.no)) > 0) {
+                    json(res, 200, PosJson.map("ok", 0, "err", "충전금이 모자랍니다")); return;
+                }
+            }
+            LocalDateTime at = LocalDateTime.now(KST);
+            boolean later = adv && quiet(at);
+            if (later) at = at.getHour() >= 21 ? at.toLocalDate().plusDays(1).atTime(8, 0) : at.toLocalDate().atTime(8, 0);
+            final Timestamp fAt = Timestamp.valueOf(at);
+            final String fTitle = cut("POS 문자 " + nm, 60), fBody = body, fUser = cut("POS:" + (user.isEmpty() ? shop.no : user), 30), fShop = shop.no, fAd = adv ? "Y" : "N";
+            KeyHolder kh = new GeneratedKeyHolder();
+            jdbc.update(con -> {
+                java.sql.PreparedStatement ps = con.prepareStatement("INSERT INTO msg_job (shop_no, kind, ad_yn, tpl_id, title, body, btn_nm, btn_url, fb_yn, target_cnt, send_at, status, user_id, reg_dt) " +
+                        "VALUES (?,'S',?,NULL,?,?,NULL,NULL,'N',1,?,'R',?,NOW())", java.sql.Statement.RETURN_GENERATED_KEYS);
+                ps.setString(1, fShop); ps.setString(2, fAd); ps.setString(3, fTitle); ps.setString(4, fBody); ps.setTimestamp(5, fAt); ps.setString(6, fUser);
+                return ps;
+            }, kh);
+            long job = kh.getKey().longValue();
+            telsCol();
+            if (!from.equals(str(conf.get("sender_tel")).replaceAll("[^0-9]", ""))) jdbc.update("UPDATE msg_job SET sender_tel = ? WHERE job_id = ?", from, job);
+            jdbc.update("INSERT INTO msg_target (job_id, seq, mem_no, mem_nm, hp, body, result) VALUES (?,1,?,?,?,?,'W')", job, cut(mem, 20), nm, hp, cut(b, 1200));
+            wake();
+            json(res, 200, PosJson.map("ok", 1, "job", job, "later", later ? "Y" : "N", "bytes", bytes(b)));
+        } catch (Exception e) {
+            log.error("sms_send (pos)", e);
+            json(res, 200, PosJson.map("ok", 0, "err", "서버 오류 : " + e.getMessage()));
+        }
     }
 }

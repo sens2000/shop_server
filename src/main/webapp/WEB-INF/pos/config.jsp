@@ -97,14 +97,45 @@
   load();
 })();
 </script>
+<h5 class="fw-bold" style="font-size:16px">배포 내역</h5>
+<div class="card card-body mb-3 p-0" style="max-width:1100px">
+  <div style="max-height:360px;overflow:auto">
+  <table class="table table-sm mb-0 bg-white align-middle">
+    <thead class="table-light" style="position:sticky;top:0"><tr><th style="width:130px">날짜</th><th style="width:80px">작업</th><th style="width:110px">버전</th><th>변경 내용</th><th>파일</th><th style="width:90px">아이디</th></tr></thead>
+    <tbody>
+    <c:forEach var="h" items="${hist}">
+      <tr><td class="small">${h.dt}</td>
+        <td>${h.act == 'PUBLISH' ? '<span class="badge text-bg-primary">배포</span>' : h.act == 'ROLLBACK' ? '<span class="badge text-bg-danger">되돌리기</span>' : '<span class="badge text-bg-secondary">저장</span>'}</td>
+        <td class="fw-bold">${fn:escapeXml(h.app_ver)}</td>
+        <td class="small" style="white-space:pre-wrap">${fn:escapeXml(h.app_memo)}</td>
+        <td class="small text-muted">${fn:escapeXml(h.files)}</td>
+        <td class="small">${fn:escapeXml(h.user_id)}</td></tr>
+    </c:forEach>
+    <c:if test="${empty hist}"><tr><td colspan="6" class="text-muted small p-3">아직 내역이 없습니다.  이제부터 [저장] · [배포] · [되돌리기] 를 하면 여기에 남습니다.</td></tr></c:if>
+    </tbody>
+  </table>
+  </div>
+</div>
+
 <h5 class="fw-bold" style="font-size:16px">매장별 POS 버전</h5>
-<table class="table table-sm bg-white" style="max-width:900px">
-  <thead><tr><th>매장</th><th>매장명</th><th>버전</th><th>마지막 확인</th></tr></thead>
+<p class="small mb-2">최신 (${fn:escapeXml(v.app_ver)}) <b class="text-success">${nOk}곳</b> ·
+  업데이트 필요 <b class="text-danger">${nLow}곳</b> · 확인 안 됨 <b class="text-muted">${nNone}곳</b>
+  <label class="ms-3"><input type="checkbox" class="form-check-input" id="only_low"> 업데이트 필요한 매장만</label></p>
+<table class="table table-sm bg-white" style="max-width:900px" id="t_shops">
+  <thead><tr><th>매장</th><th>매장명</th><th>버전</th><th>상태</th><th>마지막 확인</th></tr></thead>
   <tbody>
   <c:forEach var="s" items="${shops}">
-    <tr><td>${fn:escapeXml(s.shop_no)}</td><td>${fn:escapeXml(s.shop_nm)}</td>
-      <td class="${s.app_ver != v.app_ver ? 'text-danger' : ''}">${fn:escapeXml(s.app_ver)}</td><td>${fn:replace(s.last_lic_dt, 'T', ' ')}</td></tr>
+    <tr data-vst="${s.vst}"><td>${fn:escapeXml(s.shop_no)}</td><td>${fn:escapeXml(s.shop_nm)}${s.status == 'S' ? ' <span class="badge text-bg-secondary">정지</span>' : ''}</td>
+      <td class="${s.vst == 'low' ? 'text-danger fw-bold' : ''}">${fn:escapeXml(s.app_ver)}</td>
+      <td>${s.vst == 'low' ? '<span class="badge text-bg-danger">업데이트 필요</span>' : s.vst == 'none' ? '<span class="text-muted small">확인 안 됨</span>' : '<span class="text-success small">최신</span>'}</td>
+      <td>${fn:replace(s.last_lic_dt, 'T', ' ')}</td></tr>
   </c:forEach>
   </tbody>
 </table>
+<script>
+document.getElementById("only_low").onchange = function () {
+  var on = this.checked;
+  [].forEach.call(document.querySelectorAll("#t_shops tbody tr"), function (r) { r.style.display = !on || r.getAttribute("data-vst") === "low" ? "" : "none"; });
+};
+</script>
 <%@ include file="include/admin_bottom.jspf" %>

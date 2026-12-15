@@ -242,10 +242,21 @@ public class pos_stat_Controller extends pos_stat_Base {
         out.put("daily", jdbc.query("SELECT h.sale_date, SUM(h.sale_amt)" + (hw ? ", SUM(CASE WHEN " + WS_ONLY + " THEN h.sale_amt ELSE 0 END)" : ", 0") +
                 " FROM sale_h h WHERE h.sale_date BETWEEN ? AND ? AND " + w1 +
                 " GROUP BY h.sale_date ORDER BY h.sale_date", (rs, i) -> Arrays.<Object>asList(String.valueOf(rs.getDate(1)), rs.getBigDecimal(2), rs.getBigDecimal(3)), args.toArray()));
-        // 매장별
+        // 매장별 : 매장 아이디가 그룹에 묶여 있으면 이 칸만 같은 그룹 매장 매출도 (2026-12-13, 나머지 숫자는 내 매장만)
+        List<Object> argsS = args;
+        String wS = w1;
+        if (!w.hq() && !w.group()) {
+            Who g = salesWho(w);
+            if (g != w && g.shops.size() > 1) {
+                argsS = new ArrayList<>(Arrays.asList(f.d1, f.d2));
+                wS = inList("h.shop_no", g.shops, argsS);
+                out.put("shopsGrp", 1);
+                out.put("myShop", w.shop);
+            }
+        }
         out.put("shops", jdbc.query("SELECT h.shop_no, MAX(s.shop_nm), SUM(h.sale_amt) FROM sale_h h LEFT JOIN pos_shop s ON s.shop_no = h.shop_no " +
-                "WHERE h.sale_date BETWEEN ? AND ? AND " + w1 + " GROUP BY h.shop_no ORDER BY SUM(h.sale_amt) DESC",
-                (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getBigDecimal(3)), args.toArray()));
+                "WHERE h.sale_date BETWEEN ? AND ? AND " + wS + " GROUP BY h.shop_no ORDER BY SUM(h.sale_amt) DESC",
+                (rs, i) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getBigDecimal(3)), argsS.toArray()));
         // 알림 : 전송이 끊긴 매장, 마감 대사가 다른 날, 품절
         List<Map<String, Object>> alerts = new ArrayList<>();
         List<Object> a2 = new ArrayList<>();

@@ -29,6 +29,7 @@
       { title: "만료일", field: "expire_dt", formatter: function (c) { return c.getValue() ? esc(c.getValue()) : "무기한"; } },
       { title: "포스", field: "pos_used", hozAlign: "right", formatter: function (c) { var r = c.getRow().getData(); return r.pos_used + " / " + r.max_pos; } },
       { title: "모바일", field: "mobile_yn", hozAlign: "center", formatter: function (c) { return c.getValue() === "Y" ? "사용" : '<span class="text-muted">-</span>'; } },
+      { title: "AI", field: "ai_yn", hozAlign: "center", formatter: function (c) { return c.getValue() === "Y" ? "사용" : '<span class="text-muted">-</span>'; } },
       { title: "쇼핑몰", field: "om_yn", hozAlign: "center", formatter: function (c) { return c.getValue() === "Y" ? "사용" : '<span class="text-muted">-</span>'; } },
       { title: "버전", field: "app_ver" },
       { title: "마지막 확인", field: "last_lic_dt", formatter: fmtAgo },

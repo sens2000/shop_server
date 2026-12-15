@@ -32,13 +32,13 @@
       St.kpi("보낸 건수", St.won(k.cnt) + "건", "보내기 " + St.won(k.jobs) + "번", "c-blue") +
       St.kpi("카톡으로 받음", St.won(k.ok) + "건", St.pct(k.ok, k.cnt), "c-teal") +
       St.kpi("문자로 대신 보냄", St.won(k.fb) + "건", St.pct(k.fb, k.cnt) + " · 카톡 없음 · 차단") +
-      St.kpi("실패", St.won(k.fail) + "건", St.pct(k.fail, k.cnt) + " · 비용 합계 " + St.won(k.cost) + "원", "c-red");
+      St.kpi("실패", St.won(k.fail) + "건", St.pct(k.fail, k.cnt), "c-red");
     St.$("j_note").textContent = data.jobs.length + "번";
-    St.table("jobs", [{t: "보낸 시각", n: 0}, {t: "매장", n: 0}, {t: "종류", n: "h"}, {t: "내용", n: 0}, {t: "보낸 사람", n: 0}, {t: "대상", n: 1}, {t: "카톡", n: 1}, {t: "문자 대체", n: 1}, {t: "실패", n: 1}, {t: "비용", n: 1}, {t: "상태", n: "h"}],
-      data.jobs.map(function (j) { return [j.at, j.shop, KIND[j.kind] + (j.ad === "Y" ? ' <span class="c-mute" style="font-size:12px">광고</span>' : ""), j.title.length > 28 ? j.title.slice(0, 28) + "…" : j.title, j.who, j.cnt, j.kind === "S" ? "-" : j.ok, j.kind === "S" ? j.ok : j.fb, j.fail, j.cost, ST[j.status]]; }),
+    St.table("jobs", [{t: "보낸 시각", n: 0}, {t: "매장", n: 0}, {t: "종류", n: "h"}, {t: "내용", n: 0}, {t: "보낸 사람", n: 0}, {t: "대상", n: 1}, {t: "카톡", n: 1}, {t: "문자 대체", n: 1}, {t: "실패", n: 1}, {t: "상태", n: "h"}],
+      data.jobs.map(function (j) { return [j.at, j.shop, KIND[j.kind] + (j.ad === "Y" ? ' <span class="c-mute" style="font-size:12px">광고</span>' : ""), j.title.length > 28 ? j.title.slice(0, 28) + "…" : j.title, j.who, j.cnt, j.kind === "S" ? "-" : j.ok, j.kind === "S" ? j.ok : j.fb, j.fail, ST[j.status]]; }),
       {empty: "보낸 내역이 없습니다", click: function (r, i) { cur = data.jobs[i].id; rf = ""; rpage = 0; job(); }, fmt: function (i, v) { if (i === 6 && v === "-") return "-"; }});
-    St.lastTable = {name: "보낸내역", cols: [{t: "보낸 시각"}, {t: "매장"}, {t: "종류"}, {t: "내용"}, {t: "보낸 사람"}, {t: "대상"}, {t: "성공"}, {t: "문자 대체"}, {t: "실패"}, {t: "비용"}, {t: "상태"}],
-      rows: data.jobs.map(function (j) { return [j.at, j.shop, j.kind, j.title, j.who, j.cnt, j.ok, j.fb, j.fail, j.cost, j.status]; })};
+    St.lastTable = {name: "보낸내역", cols: [{t: "보낸 시각"}, {t: "매장"}, {t: "종류"}, {t: "내용"}, {t: "보낸 사람"}, {t: "대상"}, {t: "성공"}, {t: "문자 대체"}, {t: "실패"}, {t: "상태"}],
+      rows: data.jobs.map(function (j) { return [j.at, j.shop, j.kind, j.title, j.who, j.cnt, j.ok, j.fb, j.fail, j.status]; })};
   }
   function job() {
     St.get("/stat/msg/job.json", {id: cur, result: rf, page: rpage}).then(function (d) {
@@ -51,7 +51,7 @@
       St.$("sum").innerHTML = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + KIND[j.kind] + "<b>" + St.esc(j.title) + '</b><span class="c-mute">' + St.esc(j.at) + " · " + St.esc(j.shop) + " · " + St.esc(j.user_id) + "</span>" + ST[j.status] + "</div>" +
         '<div class="box" style="white-space:pre-wrap;font-size:13px;line-height:1.65">' + St.esc(d.job.sample && d.job.sample[0] ? d.job.sample[0] : j.body) + "</div>" +
         '<div class="box"><div class="ln"><span>카톡</span><b>' + St.won(c.k) + '</b></div><div class="ln"><span>문자</span><b>' + St.won(c.m) + '</b></div><div class="ln"><span>실패</span><b class="c-red">' + St.won(c.f) + "</b></div>" +
-        (St.num(c.w) ? '<div class="ln"><span>기다림</span><b>' + St.won(c.w) + "</b></div>" : "") + '<div class="ln tot"><span>비용</span><span>' + St.won(j.cost) + "원</span></div></div>" +
+        (St.num(c.w) ? '<div class="ln"><span>기다림</span><b>' + St.won(c.w) + "</b></div>" : "") + "</div>" +
         '<div style="display:flex;gap:8px;flex-wrap:wrap">' + btns + "</div>";
       if (St.$("d_cancel")) St.$("d_cancel").onclick = function () { if (confirm("이 예약을 취소할까요?")) St.post("/stat/msg/cancel", {id: j.id}).then(function () { St.toast("취소했습니다"); load(); job(); }).catch(St.fail()); };
       if (St.$("d_retry")) St.$("d_retry").onclick = function () { if (confirm("실패한 회원에게 같은 내용으로 다시 보낼까요?")) St.post("/stat/msg/retry", {id: j.id}).then(function (r) { St.toast(St.won(r.cnt) + "명 다시 보내기를 접수했습니다"); load(); }).catch(St.fail()); };

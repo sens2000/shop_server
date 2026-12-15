@@ -50,7 +50,13 @@ public class pos_shop_Controller {
         try {
             jdbc.query("SELECT shop_no, om_yn FROM pos_shop", (org.springframework.jdbc.core.RowCallbackHandler) rs -> om.put(rs.getString(1), rs.getString(2)));
         } catch (org.springframework.dao.DataAccessException ignored) { }
+        // AI 기능 사용 (pos_shop.ai_yn, 본사 환경설정)
+        Map<String, String> ai = new HashMap<>();
+        try {
+            jdbc.query("SELECT shop_no, ai_yn FROM pos_shop", (org.springframework.jdbc.core.RowCallbackHandler) rs -> ai.put(rs.getString(1), rs.getString(2)));
+        } catch (org.springframework.dao.DataAccessException ignored) { }
         for (Map<String, Object> r : rows) {
+            r.put("ai_yn", "Y".equals(ai.get(String.valueOf(r.get("shop_no")))) ? "Y" : "N");
             r.put("om_yn", "Y".equals(om.get(String.valueOf(r.get("shop_no")))) ? "Y" : "N");
             Object e = r.get("expire_dt");
             r.put("expired", e != null && today.isAfter(LocalDate.parse(String.valueOf(e).substring(0, 10))));

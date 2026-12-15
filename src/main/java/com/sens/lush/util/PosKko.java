@@ -93,15 +93,24 @@ public final class PosKko {
      * 보내기.  list : [{"hp","mem_no","mem_nm","ref","params":{변수:값}}]  (최대 500명)
      *   돌려줌 : ok · sent (성공) · fail · skip (이미 보냄) · err (첫 오류)
      */
-    @SuppressWarnings("unchecked")
     public static Map<String, Object> send(JdbcTemplate jdbc, JdbcTemplate ips, String shop, String tpl, String smsCode, List<Object> list, boolean force, String user) {
+        return send(jdbc, ips, shop, tpl, smsCode, list, force, user, false);
+    }
+
+    /**
+     * company = true : 회사 (센스정보통신) 카카오 채널로 보냄 (nhn.kko.default_key).  매장 남은 건수에서 빼지 않음, 문자 대신 보내기 없음.
+     *   매장 사장님께 보내는 아침 매출 브리핑 (2026-12-13) 처럼 회사가 보내는 안내에 씀.  변수 값은 900자까지
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> send(JdbcTemplate jdbc, JdbcTemplate ips, String shop, String tpl, String smsCode, List<Object> list, boolean force, String user, boolean company) {
         if (!tpl.matches("[A-Za-z0-9_\\-]{1,30}")) return PosJson.map("ok", 0, "err", "템플릿 코드를 확인하세요 : " + tpl);
         if (list == null || list.isEmpty()) return PosJson.map("ok", 0, "err", "받는 사람이 없습니다");
         if (list.size() > 500) return PosJson.map("ok", 0, "err", "한 번에 500명까지 보낼 수 있습니다");
         table(jdbc);
         boolean test = "Y".equalsIgnoreCase(get("nhn.kko.test", "N"));
         String appkey = get("nhn.kko.appkey", ""), secret = get("nhn.kko.secret", "");
-        String senderKey = senderKey(jdbc, ips, shop);
+        String senderKey = company ? get("nhn.kko.default_key", "").trim() : senderKey(jdbc, ips, shop);
+        if (company && senderKey.isEmpty()) return PosJson.map("ok", 0, "err", "본사 서버에 회사 카카오 채널 키 (nhn.kko.default_key) 가 없습니다");
         // 카카오 키가 없으면 문자 (SMS) : 매장이 등록한 문구
         boolean sms = senderKey.isEmpty();
         String smsBody = null, callNo = "";
@@ -135,7 +144,7 @@ public final class PosKko {
             if (po instanceof Map) for (Map.Entry<String, Object> e : ((Map<String, Object>) po).entrySet()) {
                 String k = cut(clean(e.getKey()), 30);
                 if (k.isEmpty()) continue;
-                p.put(k, e.getValue() == null ? "" : cut(String.valueOf(e.getValue()).replace("\r", ""), 300));
+                p.put(k, e.getValue() == null ? "" : cut(String.valueOf(e.getValue()).replace("\r", ""), company ? 900 : 300));
             }
             Map<String, Object> one = new LinkedHashMap<>();
             one.put("hp", hp); one.put("ref", ref); one.put("params", p);
@@ -146,7 +155,7 @@ public final class PosKko {
 
         // 남은 건수 (ipserver shop_tb.cnt)
         String kind = get("msg.sendmst.kind", "01"), ks = kind + shop;
-        boolean mst = ips != null && "Y".equalsIgnoreCase(get("msg.sendmst", "Y")) && !test;
+        boolean mst = ips != null && "Y".equalsIgnoreCase(get("msg.sendmst", "Y")) && !test && !company;
         if (mst) {
             try {
                 List<Number> c = ips.queryForList("SELECT cnt FROM shop_tb WHERE kindshop = ?", Number.class, ks);
@@ -261,7 +270,7 @@ public final class PosKko {
     }
 
     /** 매장 발신 프로필 키 : ipserver shop_list.kkokey → msg_conf → 회사 공용 키 (nhn.kko.default_key) */
-    static String senderKey(JdbcTemplate jdbc, JdbcTemplate ips, String shop) {
+    public static String senderKey(JdbcTemplate jdbc, JdbcTemplate ips, String shop) {
         if (ips != null) {
             try {
                 List<String> k = ips.queryForList("SELECT kkokey FROM shop_list WHERE kindshop = ?", String.class, get("msg.sendmst.kind", "01") + shop);

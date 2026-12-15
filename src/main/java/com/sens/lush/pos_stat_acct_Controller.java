@@ -142,12 +142,9 @@ public class pos_stat_acct_Controller extends pos_stat_Base {
                 "FROM st_log" + wh + " ORDER BY log_id DESC LIMIT 200", a.toArray())));
     }
 
+    /** 비밀번호 초기화 때 임시 비밀번호 : shop1234 로 통일 (2026-12-15).  다음 로그인 때 꼭 바꾸게 함 (must_chg_yn = 'Y') */
     static String tempPw() {
-        String cs = "abcdefghjkmnpqrstuvwxyz23456789";
-        SecureRandom r = new SecureRandom();
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 8; i++) b.append(cs.charAt(r.nextInt(cs.length())));
-        return b.append(2 + r.nextInt(8)).toString();
+        return "shop1234";
     }
 
     // ================================================================== 관리 화면 (/admin, 기존 관리자 로그인)
